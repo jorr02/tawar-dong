@@ -1,0 +1,98 @@
+// Shapes shared by the route handlers and the browser.
+import type { Grade, RoundResult } from "@/lib/engine/scoring";
+import type { Decision, Honorific, PlayerAction, Tactic } from "@/lib/engine/types";
+
+export type { Grade, Honorific, PlayerAction, RoundResult, Tactic };
+
+export type TranscriptEntry = {
+  role: "seller" | "player";
+  text: string;
+  turn: number;
+  action?: PlayerAction;
+  offer?: number | null;
+  tactics?: Tactic[];
+  /** Seller line that came from a fallback rather than the LLM. */
+  fallback?: boolean;
+  callback?: boolean;
+};
+
+/** What the browser is allowed to know about the round. No floor, no raw mood. */
+export type PublicView = {
+  sellerId: string;
+  status: "active" | "deal" | "no_deal";
+  turn: number;
+  maxTurns: number;
+  currentAsk: number;
+  openingPrice: number;
+  playerBudget: number;
+  lastPlayerOffer: number | null;
+  chilies: number; // 0–5 Galak Meter
+  face: "happy" | "neutral" | "annoyed";
+  patience: number;
+  patienceMax: number;
+  clockMinutes: number | null;
+  walkedAway: boolean;
+  unranked: boolean;
+};
+
+export type DevTurnInfo = {
+  turn: number;
+  decision: Decision;
+  dynamicFloor: number;
+  maxStep: number;
+  playerOffer: number | null;
+  rawLlm: unknown;
+  clamped: {
+    counterOffer: number;
+    llmCounterOffer: number | null;
+    moodDelta: number;
+    llmMoodDelta: number | null;
+  };
+  mood: number;
+  patience: number;
+  tactics: Tactic[];
+  usedFallback: boolean;
+  replyRejected: boolean;
+  usage: { input_tokens: number; output_tokens: number } | null;
+  latencyMs: number;
+  model: string;
+  attempts: number;
+  error: string | null;
+};
+
+export type Reveal = {
+  baseFloor: number;
+  traitName: string;
+  text: string;
+};
+
+export type StartResponse = {
+  token: string;
+  view: PublicView;
+  transcript: TranscriptEntry[];
+};
+
+export type TurnResponse = {
+  token: string;
+  view: PublicView;
+  player: TranscriptEntry;
+  seller: TranscriptEntry;
+  result: RoundResult | null;
+  reveal: Reveal | null;
+  dev: DevTurnInfo | null;
+};
+
+export type Debrief = {
+  headline: string;
+  key_moments: { turn: number; tactic: string; comment: string }[];
+  concepts: string[];
+  tip: string;
+};
+
+export type DebriefResponse = {
+  debrief: Debrief;
+  generatedBy: "claude" | "fallback";
+  dev: { usage: { input_tokens: number; output_tokens: number } | null; latencyMs: number; model: string } | null;
+};
+
+export type ApiError = { error: string; message: string };

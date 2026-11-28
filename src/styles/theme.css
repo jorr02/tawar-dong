@@ -1,0 +1,39 @@
+/* "Jakarta 2003, retro low-res": every colour and font lives here. */
+
+:root {
+  /* Sunset */
+  --sunset-pink: #ff3e88;
+  --sunset-orange: #ff8a3d;
+  --sunset-purple: #6a1fa0;
+  --sunset-deep: #2a0f4d;
+  --sunset-gradient: linear-gradient(180deg, #2a0f4d 0%, #6a1fa0 30%, #c22a87 58%, #ff5a6e 78%, #ff9a3d 100%);
+
+  /* Neon accents */
+  --neon-cyan: #3ff0ff;
+  --neon-magenta: #ff3df2;
+  --neon-green: #7dff6a;
+
+  /* Shadows and panels */
+  --navy-900: #0b0820;
+  --navy-800: #140f33;
+  --navy-700: #1f1850;
+  --panel: rgba(11, 8, 32, 0.86);
+  --panel-border: #f4f1ff;
+
+  /* Money */
+  --kunyit: #ffc928;
+  --kunyit-deep: #c98a00;
+
+  /* Text */
+  --text: #f7f3ff;
+  --text-muted: #c9c0e8;
+  --text-on-kunyit: #1a1033;
+  --danger: #ff5d5d;
+
+  /* Fonts (set by next/font in layout.tsx) */
+  --font-display: var(--font-bungee), "Arial Black", sans-serif;
+  --font-pixel: var(--font-press-start), monospace;
+  --font-chat: var(--font-nunito), system-ui, sans-serif;
+
+  --pixel-border: 4px;
+}
