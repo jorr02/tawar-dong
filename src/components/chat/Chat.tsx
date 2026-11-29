@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BuSitiPortrait, type Expression } from "@/components/pixel/BuSitiPortrait";
+import { SellerPortrait, type Expression } from "@/components/pixel/portraits";
 import { sfx } from "@/lib/sfx";
 
 function prefersReducedMotion(): boolean {
@@ -42,6 +42,7 @@ export function useTypewriter(text: string, animate: boolean, onDone?: () => voi
 }
 
 export function SellerLine({
+  sellerId,
   name,
   text,
   expression,
@@ -50,6 +51,7 @@ export function SellerLine({
   annotation,
   onDone,
 }: {
+  sellerId: string;
   name: string;
   text: string;
   expression: Expression;
@@ -62,7 +64,7 @@ export function SellerLine({
   return (
     <div className="flex items-end gap-2">
       <div className="shrink-0 border-2 border-navy bg-[var(--navy-700)]">
-        <BuSitiPortrait expression={expression} size={40} />
+        <SellerPortrait sellerId={sellerId} expression={expression} size={40} />
       </div>
       <div className="flex max-w-[85%] flex-col">
       <button
@@ -103,6 +105,40 @@ export function TypingIndicator({ name, label }: { name: string; label: string }
   return (
     <div className="pixel flex items-center gap-2 text-[0.55rem] text-muted" role="status">
       <span className="anim-bob">💬</span> {name} {label}
+    </div>
+  );
+}
+
+/** Instagram-DM style bubble for Kak Rara. Messages appear whole, like a real DM. */
+export function DmBubble({
+  side,
+  text,
+  sub,
+  onShown,
+  annotation,
+}: {
+  side: "seller" | "player";
+  text: string;
+  sub?: string;
+  onShown?: () => void;
+  annotation?: React.ReactNode;
+}) {
+  const shownRef = useRef(onShown);
+  useEffect(() => {
+    shownRef.current?.();
+  }, []);
+  const seller = side === "seller";
+  return (
+    <div className={`flex flex-col ${seller ? "items-start" : "items-end"}`}>
+      <div
+        className={`max-w-[80%] rounded-3xl px-4 py-2 font-chat text-[0.95rem] leading-snug whitespace-pre-wrap break-words ${
+          seller ? "rounded-bl-md bg-[#f1eef6] text-[#1a1033]" : "rounded-br-md bg-gradient-to-r from-[#6a1fa0] to-[#c2185b] text-white"
+        }`}
+      >
+        {text}
+      </div>
+      {sub && <p className="pixel mt-1 text-[0.45rem] text-[#5a3a7a]">{sub}</p>}
+      {annotation}
     </div>
   );
 }

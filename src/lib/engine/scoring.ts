@@ -16,6 +16,9 @@ export type RoundResult = {
   outcome: "deal" | "no_deal";
   endReason: string | null;
   finalPrice: number | null;
+  /** finalPrice minus the value of extras (bundled item, free ongkir…). */
+  effectivePrice: number | null;
+  extrasValue: number;
   /** 0–1 share of the possible discount captured. */
   discountCaptured: number | null;
   grade: Grade | null;
@@ -79,6 +82,8 @@ export function scoreRound(state: RoundState, config: SellerConfig, unranked = f
       outcome: "no_deal",
       endReason: state.endReason,
       finalPrice: null,
+      effectivePrice: null,
+      extrasValue: 0,
       discountCaptured: null,
       grade: null,
       overBudget: false,
@@ -87,18 +92,22 @@ export function scoreRound(state: RoundState, config: SellerConfig, unranked = f
       unranked,
     };
   }
-  const captured = discountCaptured(state.openingPrice, state.finalPrice, state.baseFloor);
-  const overBudget = state.finalPrice > state.playerBudget;
+  const extrasValue = state.extras.reduce((sum, e) => sum + e.value, 0);
+  const effectivePrice = state.finalPrice - extrasValue;
+  const captured = discountCaptured(state.openingPrice, effectivePrice, state.scoringFloor);
+  const overBudget = effectivePrice > state.playerBudget;
   let grade = gradeFor(captured);
   if (overBudget) grade = capGrade(grade, "C"); // "Deal, tapi boncos"
   return {
     outcome: "deal",
     endReason: state.endReason,
     finalPrice: state.finalPrice,
+    effectivePrice,
+    extrasValue,
     discountCaptured: captured,
     grade,
     overBudget,
-    savings: state.openingPrice - state.finalPrice,
+    savings: state.openingPrice - effectivePrice,
     badges,
     unranked,
   };

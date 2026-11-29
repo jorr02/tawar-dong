@@ -1,7 +1,7 @@
 import "server-only";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { fillTemplate } from "@/lib/engine/engine";
+import { fillTemplate, isReplyConsistent } from "@/lib/engine/engine";
 import { formatRupiah } from "@/lib/engine/price-parse";
 import { TACTICS, type Honorific, type LlmSellerOutput, type RoundState, type SellerConfig, type TurnPlan } from "@/lib/engine/types";
 import type { TranscriptEntry } from "@/lib/game/types";
@@ -50,6 +50,7 @@ export async function generateSellerTurn(args: {
   const system = buildSellerSystemPrompt(args.config, args.honorific);
   const user = buildSellerUserPrompt(args);
   const client = getClient();
+  let retryNote = "";
   let attempts = 0;
   let lastRaw: unknown = null;
   let error: string | null = null;
@@ -63,17 +64,31 @@ export async function generateSellerTurn(args: {
         model: MODEL,
         max_tokens: 400,
         system,
-        messages: [{ role: "user", content: user }],
+        messages: [{ role: "user", content: user + retryNote }],
         output_config: { effort: "low", format: zodOutputFormat(SellerReplySchema) },
         ...sellerThinkingConfig(),
       });
-      usage = { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens };
+      const prev = usage as SellerTurnMeta["usage"];
+      usage = {
+        input_tokens: (prev?.input_tokens ?? 0) + response.usage.input_tokens,
+        output_tokens: (prev?.output_tokens ?? 0) + response.usage.output_tokens,
+      };
       lastRaw = response.content.find((b) => b.type === "text") ?? response.content;
       if (response.stop_reason === "refusal") {
         error = "refusal";
         continue;
       }
       if (response.parsed_output) {
+        // The reply quotes a price below what the engine allows (often the model joking
+        // about the player's "Rp1"). The engine would swap it for a stock line, so give
+        // the model one chance to react without repeating the number.
+        if (attempts < 2 && !isReplyConsistent(response.parsed_output.reply, args.plan, args.state)) {
+          error = "reply_quoted_low_price";
+          lastRaw = response.parsed_output;
+          retryNote =
+            "\n\n(Your previous reply repeated a price below ALLOWED_COUNTER. Write it again: react to the player in character, but don't repeat that number or any price below ALLOWED_COUNTER. Say something like \"harga segitu\" instead.)";
+          continue;
+        }
         return {
           output: response.parsed_output,
           meta: { raw: response.parsed_output, usage, latencyMs: Date.now() - started, model: MODEL, attempts, error: null, busyLine: null },
@@ -88,7 +103,7 @@ export async function generateSellerTurn(args: {
   }
 
   const busy = args.config.fallbackLines.busy;
-  const apiDown = error !== null && !["invalid_json", "refusal", "max_tokens"].includes(error);
+  const apiDown = error !== null && !["invalid_json", "refusal", "max_tokens", "reply_quoted_low_price"].includes(error);
   return {
     output: null,
     meta: {
@@ -123,8 +138,9 @@ function mockSellerTurn(
     : config.fallbackLines.goodbye;
   const friendly = /\b(bu|ibu|makasih|terima kasih|tolong|please|thanks|keluarga|anak|cucu|lama)\b/i.test(playerMessage);
   const rude = /\b(jelek|mahal banget|nipu|rip ?off|ugly|scam)\b/i.test(playerMessage);
+  const perkNote = plan.notes.some((n) => n.includes("perk")) ? ` Bonus ${state.extras.at(-1)?.label.id} ya ✨` : "";
   return {
-    reply: `[mock] ${fillTemplate(lines[state.turn % lines.length], { honorific, price: formatRupiah(counter) })}`,
+    reply: `[mock] ${fillTemplate(lines[state.turn % lines.length], { honorific, price: formatRupiah(counter) })}${perkNote}`,
     counter_offer: counter,
     mood_delta: rude ? -8 : friendly ? 4 : 0,
     tactics_detected: rude ? ["insult"] : friendly ? ["rapport"] : ["none"],

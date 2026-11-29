@@ -36,3 +36,17 @@ export function saveResult(sellerId: string, grade: string | null, badges: Badge
     /* storage blocked */
   }
 }
+
+const UNLOCK_ALL_KEY = "tawar-dong:unlock-all";
+
+/** Testing aid: /map?unlock=all opens every available level on this browser (?unlock=none resets). */
+export function readUnlockAll(): boolean {
+  try {
+    const q = new URLSearchParams(window.location.search).get("unlock");
+    if (q === "all") window.localStorage.setItem(UNLOCK_ALL_KEY, "1");
+    if (q === "none") window.localStorage.removeItem(UNLOCK_ALL_KEY);
+    return window.localStorage.getItem(UNLOCK_ALL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}

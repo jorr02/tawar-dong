@@ -1,7 +1,7 @@
 "use client";
 
 import { usePrefs } from "@/components/PrefsProvider";
-import { BuSitiPortrait } from "@/components/pixel/BuSitiPortrait";
+import { SellerPortrait } from "@/components/pixel/portraits";
 import { formatRupiah } from "@/lib/engine/price-parse";
 import { formatClock } from "@/lib/format";
 import type { Honorific } from "@/lib/game/types";
@@ -32,7 +32,7 @@ export function MissionIntro({
       <div className="pixel-box anim-pop-flat space-y-4 p-5" style={{ animationDelay: "250ms" }}>
         <div className="flex items-center gap-4">
           <div className="border-2 border-navy bg-[var(--navy-700)]">
-            <BuSitiPortrait expression="happy" size={72} />
+            <SellerPortrait sellerId={seller.id} expression="happy" size={72} />
           </div>
           <div>
             <div className="pixel text-[0.55rem] text-cyan">{t("mission")} · LV {seller.level}</div>

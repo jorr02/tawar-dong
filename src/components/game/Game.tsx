@@ -1,13 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PlayerLine, SellerLine, TypingIndicator } from "@/components/chat/Chat";
+import { DmBubble, PlayerLine, SellerLine, TypingIndicator } from "@/components/chat/Chat";
 import { GalakMeter, MaghribSun, MoneyCounter, PatienceBar, Toggle } from "@/components/hud/Hud";
 import { usePrefs } from "@/components/PrefsProvider";
-import { BuSitiPortrait } from "@/components/pixel/BuSitiPortrait";
-import { TanahAbangScene } from "@/components/pixel/TanahAbangScene";
+import { SellerPortrait } from "@/components/pixel/portraits";
+import { SellerScene } from "@/components/pixel/scenes";
+import { isUnlocked } from "@/components/SellerSelect";
 import { formatRupiah } from "@/lib/engine/price-parse";
-import { saveResult } from "@/lib/game/badges";
+import { loadProgress, readUnlockAll, saveResult } from "@/lib/game/badges";
 import type {
   ApiError,
   DevTurnInfo,
@@ -24,15 +26,20 @@ import type { SellerPublic } from "@/lib/sellers/catalog";
 import { sfx } from "@/lib/sfx";
 import { CallbackFx } from "./CallbackFx";
 import { DevPanel } from "./DevPanel";
+import { LoadingScreen } from "./LoadingScreen";
 import { MissionIntro } from "./MissionIntro";
 import { playerText, ResultScreen } from "./ResultScreen";
 
 const MAX_CHARS = 400;
+const MIN_LOADING_MS = 1200;
 
 type Phase = "intro" | "playing" | "result";
 
+const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+
 export function Game({ seller }: { seller: SellerPublic }) {
   const { prefs, setPref, t } = usePrefs();
+  const [locked, setLocked] = useState(false);
   const [phase, setPhase] = useState<Phase>("intro");
   const [honorific, setHonorific] = useState<Honorific>("Kak");
   const [token, setToken] = useState<string | null>(null);
@@ -43,13 +50,20 @@ export function Game({ seller }: { seller: SellerPublic }) {
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  const step = seller.openingPrice >= 2_000_000 ? 100_000 : 5_000;
-  const [offer, setOffer] = useState(() => Math.round((seller.openingPrice * 0.45) / step) * step);
+  const step = seller.stepperStep;
+  const [offer, setOffer] = useState(() => Math.round((seller.openingPrice * seller.stepperStartPct) / step) * step);
   const [devTurns, setDevTurns] = useState<DevTurnInfo[]>([]);
   const [pendingEnd, setPendingEnd] = useState<{ result: RoundResult; reveal: Reveal | null } | null>(null);
   const [final, setFinal] = useState<{ result: RoundResult; reveal: Reveal | null } | null>(null);
   const [callbackText, setCallbackText] = useState<string | null>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
+  const dm = seller.chatStyle === "dm";
+
+  useEffect(() => {
+    // Unlocks live in localStorage, so check after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLocked(!isUnlocked(seller, loadProgress(), readUnlockAll()));
+  }, [seller]);
 
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -58,6 +72,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
   async function start() {
     setStarting(true);
     setNotice(null);
+    const started = Date.now();
     try {
       const r = await fetch("/api/round/start", {
         method: "POST",
@@ -66,6 +81,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
       });
       if (!r.ok) throw new Error(((await r.json()) as ApiError).message);
       const data = (await r.json()) as StartResponse;
+      await sleep(Math.max(0, MIN_LOADING_MS - (Date.now() - started)));
       setToken(data.token);
       setView(data.view);
       setTranscript(data.transcript);
@@ -74,6 +90,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
       setPendingEnd(null);
       setFinal(null);
       setInput("");
+      setOffer(Math.round((seller.openingPrice * seller.stepperStartPct) / step) * step);
       setPhase("playing");
     } catch (err) {
       setNotice(err instanceof Error ? err.message : t("error"));
@@ -92,6 +109,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
     setNotice(null);
     setSending(true);
     if (action === "walk_away") sfx.walk();
+    const started = Date.now();
 
     try {
       const r = await fetch("/api/round/turn", {
@@ -109,7 +127,13 @@ export function Game({ seller }: { seller: SellerPublic }) {
       }
       const data = (await r.json()) as TurnResponse;
 
-      if (data.view.currentAsk < view.currentAsk) sfx.coin();
+      // DM sellers "type" for 1–3 s, like a real chat.
+      if (dm) {
+        const typing = Math.min(3000, Math.max(1000, 600 + data.seller.text.length * 22));
+        await sleep(Math.max(0, typing - (Date.now() - started)));
+      }
+
+      if (data.view.currentAsk < view.currentAsk || data.view.extras.length > view.extras.length) sfx.coin();
       if (data.view.chilies > view.chilies) sfx.sizzle();
       if (data.seller.callback) {
         sfx.callback();
@@ -134,15 +158,14 @@ export function Game({ seller }: { seller: SellerPublic }) {
     }
   }
 
-  // After the last seller line finishes typing, show the result screen.
+  // After the last seller line is shown, move to the result screen.
   const onLastLineDone = useCallback(() => {
     if (!pendingEnd) return;
-    const id = window.setTimeout(() => {
+    window.setTimeout(() => {
       setFinal(pendingEnd);
       setPhase("result");
       window.scrollTo({ top: 0 });
     }, 1400);
-    return () => window.clearTimeout(id);
   }, [pendingEnd]);
 
   function submitText(e: React.FormEvent) {
@@ -153,22 +176,45 @@ export function Game({ seller }: { seller: SellerPublic }) {
 
   const expression = view?.face ?? "neutral";
   const lastSellerIndex = transcript.findLastIndex((e) => e.role === "seller");
+  const itemName = prefs.lang === "id" ? seller.item.name : seller.item.nameEn;
+  const extrasValue = view?.extras.reduce((s, e) => s + e.value, 0) ?? 0;
+  const active = view?.status === "active";
+
+  if (locked) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-16 text-center">
+        <p className="text-5xl" aria-hidden>
+          🔒
+        </p>
+        <p className="display-slant text-2xl">{seller.name}</p>
+        <p className="text-muted">{t("lockedHint", { name: "LV " + (seller.level - 1) })}</p>
+        <Link href="/map" className="btn-arcade bg-kunyit text-navy">
+          ◀ {t("backToMap")}
+        </Link>
+      </main>
+    );
+  }
 
   return (
     <main className="relative flex min-h-[100dvh] flex-1 flex-col overflow-hidden">
       {/* Background scene + CRT layer (never over the chat text, which sits above it) */}
       <div className="absolute inset-0" aria-hidden>
-        <TanahAbangScene clockMinutes={view?.clockMinutes ?? seller.startClockMinutes ?? null} />
+        <SellerScene sellerId={seller.id} clockMinutes={view?.clockMinutes ?? seller.startClockMinutes ?? null} />
         {prefs.crt && <div className="crt-scanlines" />}
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[rgba(11,8,32,0.35)] to-[rgba(11,8,32,0.85)]" />
+        {!dm && <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[rgba(11,8,32,0.35)] to-[rgba(11,8,32,0.85)]" />}
       </div>
 
-      {/* Settings */}
-      <div className="relative z-20 flex justify-end gap-1.5 px-3 pt-2">
-        <Toggle on={prefs.sound} onClick={() => setPref("sound", !prefs.sound)} label={t("sound")} icon={prefs.sound ? "🔊" : "🔇"} />
-        <Toggle on={prefs.crt} onClick={() => setPref("crt", !prefs.crt)} label={t("crt")} icon="📺" />
-        <Toggle on={prefs.dev} onClick={() => setPref("dev", !prefs.dev)} label={t("devPanel")} icon="⚙" />
-        <Toggle on={false} onClick={() => setPref("lang", prefs.lang === "id" ? "en" : "id")} label={t("lang")} icon="🌐" />
+      {/* Top bar */}
+      <div className="relative z-20 flex items-center justify-between gap-1.5 px-3 pt-2">
+        <Link href="/map" className="pixel focus-ring border-2 border-muted/40 bg-navy/70 px-1.5 py-1 text-[0.55rem] text-[var(--text)]">
+          ◀ {t("backToMap")}
+        </Link>
+        <div className="flex gap-1.5">
+          <Toggle on={prefs.sound} onClick={() => setPref("sound", !prefs.sound)} label={t("sound")} icon={prefs.sound ? "🔊" : "🔇"} />
+          <Toggle on={prefs.crt} onClick={() => setPref("crt", !prefs.crt)} label={t("crt")} icon="📺" />
+          <Toggle on={prefs.dev} onClick={() => setPref("dev", !prefs.dev)} label={t("devPanel")} icon="⚙" />
+          <Toggle on={false} onClick={() => setPref("lang", prefs.lang === "id" ? "en" : "id")} label={t("lang")} icon="🌐" />
+        </div>
       </div>
 
       {phase === "intro" && (
@@ -183,57 +229,114 @@ export function Game({ seller }: { seller: SellerPublic }) {
       )}
 
       {phase === "playing" && view && (
-        <div className="relative z-10 mx-auto flex h-[calc(100dvh-2.5rem)] w-full max-w-2xl flex-col px-3 pb-3">
+        <div className="relative z-10 mx-auto flex h-[calc(100dvh-2.75rem)] w-full max-w-2xl flex-col px-3 pb-3">
           {/* HUD */}
           <div className="pixel-box mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2">
             <div className="flex gap-3 sm:gap-4">
               <MoneyCounter label={t("wallet")} value={view.playerBudget} />
-              <MoneyCounter label={t("ask")} value={view.currentAsk} tone="cyan" />
+              <div>
+                <MoneyCounter label={t("ask")} value={view.currentAsk} tone="cyan" />
+                {extrasValue > 0 && (
+                  <div className="pixel text-[0.45rem] text-[var(--neon-green)]">
+                    {t("effective")} {formatRupiah(view.effectiveAsk)}
+                  </div>
+                )}
+              </div>
             </div>
             {seller.hasClock && view.clockMinutes !== null && <MaghribSun clockMinutes={view.clockMinutes} />}
             <GalakMeter chilies={view.chilies} label={t("galak")} />
           </div>
 
-          {/* Portrait + mission strip */}
-          <div className="mt-3 flex items-center gap-3">
-            <div className="shrink-0">
-              <div className="border-4 border-navy bg-[var(--navy-700)] shadow-[4px_4px_0_var(--navy-900)]">
-                <BuSitiPortrait expression={expression} size={64} />
+          {/* Portrait + mission strip (DM style gets an Instagram-like header instead) */}
+          {dm ? (
+            <div className="mt-3 flex items-center gap-3 rounded-t-2xl border-b border-[#e4d8f0] bg-white/95 px-3 py-2 text-[#1a1033]">
+              <div className="rounded-full bg-gradient-to-tr from-[#ffc928] via-[#ff3df2] to-[#8a5cff] p-[2px]">
+                <div className="overflow-hidden rounded-full bg-white">
+                  <SellerPortrait sellerId={seller.id} expression={expression} size={40} />
+                </div>
               </div>
-              <div className="mt-1.5 w-[72px]">
+              <div className="min-w-0 flex-1">
+                <div className="font-bold leading-tight">rara.linen</div>
+                <div className="text-xs text-[#5a3a7a]">
+                  {sending ? t("typing") : `🟢 ${t("activeNow")}`} · HARGA PAS, NO NEGO 🙅‍♀️
+                </div>
+              </div>
+              <div className="w-16">
                 <PatienceBar patience={view.patience} max={view.patienceMax} label={t("patience")} />
               </div>
             </div>
-            <div className="min-w-0 flex-1 text-sm">
-              <div className="display-slant text-lg leading-none">{seller.name}</div>
-              <div className="pixel mt-1 text-[0.5rem] text-muted">
-                {seller.location} · {t("patience")} {view.patience}/{view.patienceMax}
+          ) : (
+            <div className="mt-3 flex items-center gap-3">
+              <div className="shrink-0">
+                <div className="border-4 border-navy bg-[var(--navy-700)] shadow-[4px_4px_0_var(--navy-900)]">
+                  <SellerPortrait sellerId={seller.id} expression={expression} size={64} />
+                </div>
+                <div className="mt-1.5 w-[72px]">
+                  <PatienceBar patience={view.patience} max={view.patienceMax} label={t("patience")} />
+                </div>
               </div>
-              <div className="mt-1 truncate">
-                <span aria-hidden>{seller.item.emoji}</span> {prefs.lang === "id" ? seller.item.name : seller.item.nameEn} ·{" "}
-                <span className="text-muted line-through">{formatRupiah(view.openingPrice)}</span>
+              <div className="min-w-0 flex-1 text-sm">
+                <div className="display-slant text-lg leading-none">{seller.name}</div>
+                <div className="pixel mt-1 text-[0.5rem] text-muted">
+                  {seller.location} · {t("patience")} {view.patience}/{view.patienceMax}
+                </div>
+                <div className="mt-1 truncate">
+                  <span aria-hidden>{seller.item.emoji}</span> {itemName} · <span className="text-muted line-through">{formatRupiah(view.openingPrice)}</span>
+                </div>
               </div>
             </div>
-          </div>
+          )}
+
+          {/* Extras: bundle and perks */}
+          {view.extras.length > 0 && (
+            <div className={`flex flex-wrap gap-1.5 ${dm ? "bg-white/95 px-3 pb-2" : "mt-2"}`} aria-label={t("perks")}>
+              {view.extras.map((e) => (
+                <span key={e.id} className="pixel border-2 border-[var(--neon-green)] bg-navy/85 px-1.5 py-1 text-[0.45rem] text-[var(--neon-green)]">
+                  {e.id === "bundle" ? "📦" : "🎁"} {e.label[prefs.lang]} · {formatRupiah(e.value)}
+                </span>
+              ))}
+            </div>
+          )}
 
           {/* Chat */}
-          <div className="chat-scroll mt-3 flex-1 space-y-4 overflow-y-auto pr-1 pt-3" aria-live="polite">
-            {transcript.map((e, i) =>
-              e.role === "seller" ? (
+          <div
+            className={`chat-scroll flex-1 space-y-4 overflow-y-auto pr-1 pt-3 ${dm ? "rounded-b-2xl bg-white/90 px-3 pb-3" : "mt-3"}`}
+            aria-live="polite"
+          >
+            {transcript.map((e, i) => {
+              const isLast = i === lastSellerIndex;
+              if (dm) {
+                return (
+                  <DmBubble
+                    key={i}
+                    side={e.role}
+                    text={e.role === "player" ? playerText(e, t) : e.text}
+                    sub={e.role === "player" && e.offer && e.text ? formatRupiah(e.offer) : undefined}
+                    onShown={isLast ? onLastLineDone : undefined}
+                  />
+                );
+              }
+              return e.role === "seller" ? (
                 <SellerLine
                   key={i}
+                  sellerId={seller.id}
                   name={seller.name}
                   text={e.text}
-                  expression={i === lastSellerIndex ? expression : "neutral"}
+                  expression={isLast ? expression : "neutral"}
                   animate={i >= animateFrom}
                   tag={e.callback ? "!!" : undefined}
-                  onDone={i === lastSellerIndex ? onLastLineDone : undefined}
+                  onDone={isLast ? onLastLineDone : undefined}
                 />
               ) : (
                 <PlayerLine key={i} text={playerText(e, t)} sub={e.offer && e.text ? formatRupiah(e.offer) : undefined} />
-              ),
+              );
+            })}
+            {sending && !dm && <TypingIndicator name={seller.name} label={t("typing")} />}
+            {sending && dm && (
+              <div className="w-14 rounded-3xl rounded-bl-md bg-[#f1eef6] px-3 py-2 text-[#5a3a7a]" role="status" aria-label={t("typing")}>
+                <span className="anim-blink">•••</span>
+              </div>
             )}
-            {sending && <TypingIndicator name={seller.name} label={t("typing")} />}
             {notice && <p className="pixel-box px-3 py-2 text-sm text-kunyit">💬 {notice}</p>}
             <div ref={chatEnd} />
           </div>
@@ -250,27 +353,26 @@ export function Game({ seller }: { seller: SellerPublic }) {
                 onChange={(e) => setInput(e.target.value.slice(0, MAX_CHARS))}
                 maxLength={MAX_CHARS}
                 placeholder={t("placeholder")}
-                disabled={view.status !== "active"}
+                disabled={!active}
                 autoComplete="off"
                 className="focus-ring min-w-0 flex-1 border-2 border-cyan bg-navy/90 px-3 py-2.5 font-chat text-[var(--text)] placeholder:text-muted/70"
               />
-              <button type="submit" disabled={sending || !input.trim() || view.status !== "active"} className="btn-arcade bg-cyan text-navy">
+              <button type="submit" disabled={sending || !input.trim() || !active} className="btn-arcade bg-cyan text-navy">
                 {t("send")}
               </button>
             </form>
-            {input.length > MAX_CHARS - 50 && <p className="pixel text-right text-[0.5rem] text-muted">{input.length}/{MAX_CHARS}</p>}
+            {input.length > MAX_CHARS - 50 && (
+              <p className="pixel text-right text-[0.5rem] text-muted">
+                {input.length}/{MAX_CHARS}
+              </p>
+            )}
 
             <div className="flex flex-wrap items-stretch gap-2">
               <div className="flex items-stretch border-2 border-kunyit bg-navy/90">
-                <button
-                  type="button"
-                  onClick={() => setOffer((o) => Math.max(step, o - step))}
-                  className="focus-ring px-3 text-lg font-bold text-kunyit"
-                  aria-label="−"
-                >
+                <button type="button" onClick={() => setOffer((o) => Math.max(step, o - step))} className="focus-ring px-3 text-lg font-bold text-kunyit" aria-label="−">
                   −
                 </button>
-                <output className="pixel money-glow flex min-w-[6.5rem] items-center justify-center text-[0.65rem]" aria-live="off">
+                <output className="pixel money-glow flex min-w-[6.5rem] items-center justify-center text-[0.6rem]" aria-live="off">
                   {formatRupiah(offer)}
                 </output>
                 <button
@@ -282,17 +384,12 @@ export function Game({ seller }: { seller: SellerPublic }) {
                   +
                 </button>
               </div>
-              <button
-                type="button"
-                disabled={sending || view.status !== "active"}
-                onClick={() => send("offer", { message: input, offer })}
-                className="btn-arcade bg-kunyit text-navy"
-              >
+              <button type="button" disabled={sending || !active} onClick={() => send("offer", { message: input, offer })} className="btn-arcade bg-kunyit text-navy">
                 💸 {t("offer")}
               </button>
               <button
                 type="button"
-                disabled={sending || view.status !== "active"}
+                disabled={sending || !active}
                 onClick={() => send("accept")}
                 className="btn-arcade bg-[var(--neon-green)] text-navy"
                 title={formatRupiah(view.currentAsk)}
@@ -301,18 +398,30 @@ export function Game({ seller }: { seller: SellerPublic }) {
               </button>
               <button
                 type="button"
-                disabled={sending || view.status !== "active"}
+                disabled={sending || !active}
                 onClick={() => send("walk_away")}
                 className="btn-arcade bg-magenta text-navy"
                 title={view.walkedAway ? t("walkAwayUsed") : undefined}
               >
                 🚶 {t("walkAway")}
               </button>
+              {seller.bundle && !view.bundled && (
+                <button
+                  type="button"
+                  disabled={sending || !active}
+                  onClick={() => send("bundle")}
+                  className="btn-arcade bg-[#8a5cff] text-white"
+                  title={t("bundleTitle", { item: seller.bundle.label[prefs.lang], price: formatRupiah(seller.bundle.value) })}
+                >
+                  📦 {t("bundleBtn")} <span className="hidden sm:inline">+{seller.bundle.label[prefs.lang]}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
       )}
 
+      {starting && <LoadingScreen />}
       {callbackText && <CallbackFx text={callbackText} onDone={() => setCallbackText(null)} />}
       {prefs.dev && phase !== "intro" && <DevPanel turns={devTurns} onClose={() => setPref("dev", false)} />}
     </main>

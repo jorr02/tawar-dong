@@ -19,11 +19,20 @@ export function publicView(state: RoundState, unranked: boolean): PublicView {
     patienceMax: state.patienceMax,
     clockMinutes: state.clockMinutes ?? null,
     walkedAway: Boolean(state.flags.walkedAway),
+    bundled: Boolean(state.flags.bundled),
+    extras: state.extras.map((e) => ({ id: e.id, label: e.label, value: e.value })),
+    effectiveAsk: state.currentAsk - state.extras.reduce((s, e) => s + e.value, 0),
     unranked,
   };
 }
 
 /** Only sent once the round is over. */
 export function buildReveal(state: RoundState, config: SellerConfig, lang: "id" | "en"): Reveal {
-  return { baseFloor: state.baseFloor, traitName: config.reveal.trait[lang], text: config.reveal.text[lang] };
+  return {
+    baseFloor: config.baseFloor,
+    bestEffectivePrice: state.scoringFloor !== config.baseFloor ? state.scoringFloor : null,
+    traitName: config.reveal.trait[lang],
+    text: config.reveal.text[lang],
+    emoji: config.reveal.emoji,
+  };
 }

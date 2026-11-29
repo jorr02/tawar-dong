@@ -72,12 +72,20 @@ export function fallbackDebrief(args: { config: SellerConfig; state: RoundState;
   const firstTurn = transcript.find((e) => e.role === "player" && e.offer)?.turn;
   if (first && firstTurn) {
     const pct = Math.round((first / state.openingPrice) * 100);
+    const insult = config.pride && first < config.pride.insultRatio * state.openingPrice;
+    const verdict = insult
+      ? id
+        ? "Kerendahan! Buat penjual yang gengsian, ini penghinaan, bukan anchor."
+        : "Too low: for a proud seller that's an insult, not an anchor."
+      : pct <= 55
+        ? id ? "Anchor yang berani, bagus!" : "A bold anchor, nice."
+        : id ? "Anchor-nya kurang rendah, ruang tawarnya jadi sempit." : "Not much of an anchor, so it left little room.";
     moments.push({
       turn: firstTurn,
-      tactic: "lowball_anchor",
+      tactic: insult ? "insult" : "lowball_anchor",
       comment: id
-        ? `Tawaran pertama ${formatRupiah(first)} (${pct}% dari harga buka). ${pct <= 55 ? "Anchor yang berani, bagus!" : "Anchor-nya kurang rendah, ruang tawarnya jadi sempit."}`
-        : `First offer ${formatRupiah(first)} (${pct}% of the opening). ${pct <= 55 ? "A bold anchor, nice." : "Not much of an anchor, so it left little room."}`,
+        ? `Tawaran pertama ${formatRupiah(first)} (${pct}% dari harga buka). ${verdict}`
+        : `First offer ${formatRupiah(first)} (${pct}% of the opening). ${verdict}`,
     });
   }
   const rapport = transcript.find((e) => e.role === "player" && e.tactics?.includes("rapport"));
@@ -104,20 +112,21 @@ export function fallbackDebrief(args: { config: SellerConfig; state: RoundState;
   if (walk) concepts.push("BATNA");
   if (tactics.has("rapport")) concepts.push("Rapport");
   if (config.traits.includes("maghrib_clock")) concepts.push(id ? "Tekanan waktu" : "Time pressure");
+  if (config.traits.includes("bundle")) concepts.push("Bundling");
+  if (config.traits.includes("pride")) concepts.push(id ? "Konsesi beralasan" : "Justified concessions");
+  if (config.traits.includes("non_price")) concepts.push(id ? "Negosiasi non-harga" : "Non-price negotiation");
 
   const headline =
     result.outcome === "deal"
       ? id
-        ? `Deal di ${formatRupiah(result.finalPrice!)}: kamu dapat ${Math.round((result.discountCaptured ?? 0) * 100)}% dari diskon maksimal.`
-        : `Deal at ${formatRupiah(result.finalPrice!)}: you captured ${Math.round((result.discountCaptured ?? 0) * 100)}% of the possible discount.`
+        ? `Deal di ${formatRupiah(result.effectivePrice!)}${result.extrasValue ? " (harga efektif)" : ""}: kamu dapat ${Math.round((result.discountCaptured ?? 0) * 100)}% dari diskon maksimal.`
+        : `Deal at ${formatRupiah(result.effectivePrice!)}${result.extrasValue ? " (effective)" : ""}: you captured ${Math.round((result.discountCaptured ?? 0) * 100)}% of the possible discount.`
       : id ? "Nggak jadi deal kali ini." : "No deal this time.";
 
   return {
     headline,
     key_moments: moments,
     concepts,
-    tip: id
-      ? "Coba tahan dulu dan ajak ngobrol: makin sore, Bu Siti makin pengen cepat pulang."
-      : "Try stalling with friendly chat: the later it gets, the more Bu Siti wants to go home.",
+    tip: config.debriefTip[lang],
   };
 }

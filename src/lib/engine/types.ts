@@ -48,6 +48,14 @@ export type EngineEvent = {
   data: Record<string, unknown>;
 };
 
+/** Value added to a deal on top of the cash price (a bundled accessory, free shipping…). */
+export type Extra = {
+  id: string;
+  label: { id: string; en: string };
+  /** Rupiah value used for the effective price: effectivePrice = price − Σ extras. */
+  value: number;
+};
+
 export type RoundState = {
   sellerId: string;
   item: { name: string; emoji: string };
@@ -64,6 +72,11 @@ export type RoundState = {
   maxTurns: number;
   clockMinutes?: number; // minutes since midnight, for time-based traits
   flags: Record<string, boolean>;
+  counters: Record<string, number>;
+  /** Non-price value in the deal. Scored as a discount. */
+  extras: Extra[];
+  /** Floor used for "discount captured" (accounts for bundles and perks). */
+  scoringFloor: number;
   status: RoundStatus;
   finalPrice: number | null;
   endReason: string | null;
@@ -115,7 +128,41 @@ export type SellerConfig = {
   /** Opening line. {honorific} is replaced. */
   greeting: string;
   fallbackLines: SellerFallbackLines;
-  reveal: { trait: { id: string; en: string }; text: { id: string; en: string } };
+  reveal: { trait: { id: string; en: string }; text: { id: string; en: string }; emoji: string };
+  /** Fallback coaching tip when the debrief can't be generated. */
+  debriefTip: { id: string; en: string };
+
+  /** Floor for scoring. Defaults to baseFloor. Lower when bundles/perks can beat the cash floor. */
+  scoringFloor?: number;
+
+  /** Trait: bundle. */
+  bundle?: {
+    label: { id: string; en: string };
+    /** Value of the added item; it's added to the ask and subtracted for the effective price. */
+    value: number;
+    /** Per-item floor multiplier once bundled (0.8 = −20%). */
+    floorFactor: number;
+    /** Without a bundle, the floor never drops below this. */
+    minSingleFloor: number;
+  };
+
+  /** Trait: pride. */
+  pride?: {
+    /** Offers below this share of the current ask are insults. */
+    insultRatio: number;
+    insultMoodPenalty: number;
+    /** Total patience lost on an insult turn (including the normal 1 per turn). */
+    insultPatienceCost: number;
+    maxInsults: number;
+    /** Fair points that justify a concession, each counted once per round. */
+    flaws: { id: string; re: RegExp; note: string }[];
+  };
+
+  /** Trait: non_price. Perks granted instead of price drops. */
+  perks?: { id: string; label: { id: string; en: string }; value: number; re: RegExp }[];
+
+  /** Extra mood for specific product knowledge (Koh Ahong). */
+  knowledgeRe?: RegExp;
 };
 
 /** What the LLM returns, after schema validation (values not yet trusted). */
@@ -139,7 +186,7 @@ export type Decision =
   | { kind: "deal"; price: number; reason: "met_ask" | "accepted_offer" | "player_accepted" | "final_offer" }
   | { kind: "callback"; price: number }
   | { kind: "let_go" }
-  | { kind: "end"; reason: "patience" | "max_turns" | "maghrib" };
+  | { kind: "end"; reason: "patience" | "max_turns" | "maghrib" | "insulted" };
 
 export type TurnPlan = {
   turn: number;
@@ -148,6 +195,8 @@ export type TurnPlan = {
   maxStep: number;
   decision: Decision;
   injectionSuspected: boolean;
+  /** Trait-generated context for the LLM ("the player just insulted you", "offer free ongkir"…). */
+  notes: string[];
 };
 
 export type TurnOutcome = {
@@ -171,6 +220,19 @@ export type TraitContext = {
   config: SellerConfig;
 };
 
+/** Context for the player's turn, before the engine decides. Hooks may mutate it. */
+export type TurnContext = TraitContext & {
+  message: string;
+  action: PlayerAction;
+  offer: number | null;
+  /** Notes passed to the LLM. */
+  notes: string[];
+  /** Force a decision (e.g. hold the price after an insult, end the round). */
+  forced: Decision | null;
+  /** Extra room (rupiah) the seller may concede this turn. */
+  extraConcession: number;
+};
+
 export type TraitHooks = {
   id: TraitId;
   /** Called once when the round starts. */
@@ -187,6 +249,6 @@ export type TraitHooks = {
   isFinalTurn?(ctx: TraitContext): "maghrib" | null;
   /** React to the tactics the LLM detected. May change mood/patience/flags. */
   onTactic?(tactics: Tactic[], ctx: TraitContext): void;
-  /** React to a player action. */
-  onAction?(action: PlayerAction, ctx: TraitContext): void;
+  /** React to the player's turn (offer, message, action) before the engine decides. */
+  onPlayerTurn?(tc: TurnContext): void;
 };

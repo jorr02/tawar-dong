@@ -84,7 +84,13 @@ Soft spots: genuine rapport (asking about her stall, her family, how business is
     ],
   },
 
+  debriefTip: {
+    id: "Coba tahan dulu dan ajak ngobrol: makin sore, Bu Siti makin pengen cepat pulang.",
+    en: "Try stalling with friendly chat: the later it gets, the more Bu Siti wants to go home.",
+  },
+
   reveal: {
+    emoji: "🌅",
     trait: { id: "Mau Pulang Sebelum Maghrib", en: "Wants To Go Home Before Maghrib" },
     text: {
       id: "Bu Siti pengen pulang sebelum maghrib! Makin sore, harga terendahnya makin turun dan dia makin gampang deal. Yang sabar ngobrol sampai matahari terbenam dapat harga terbaik.",

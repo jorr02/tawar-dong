@@ -23,6 +23,7 @@ import {
   type SellerConfig,
   type Tactic,
   type TraitContext,
+  type TurnContext,
   type TurnInput,
   type TurnOutcome,
   type TurnPlan,
@@ -57,6 +58,9 @@ export function createRound(config: SellerConfig): RoundState {
     turn: 0,
     maxTurns: config.maxTurns,
     flags: {},
+    counters: {},
+    extras: [],
+    scoringFloor: config.scoringFloor ?? config.baseFloor,
     status: "active",
     finalPrice: null,
     endReason: null,
@@ -133,7 +137,6 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
 
   state.turn += 1;
   for (const t of hooks) t.onTurnStart?.(ctx);
-  for (const t of hooks) t.onAction?.(input.action, ctx);
   log(state, "turn_start", { action: input.action, clockMinutes: state.clockMinutes });
 
   const message = input.message.slice(0, MAX_MESSAGE_CHARS);
@@ -157,6 +160,13 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
     state.playerOffers.push(offer);
     log(state, "offer_parsed", { offer, source: input.offer ? "stepper" : "text" });
   }
+
+  // Trait hooks react to the turn (insults, bundles, perks, fair points…) before the engine decides.
+  const tc: TurnContext = { ...ctx, message, action: input.action, offer, notes: [], forced: null, extraConcession: 0 };
+  if (input.action === "bundle" && !config.traits.includes("bundle")) {
+    tc.notes.push("The player asked about buying more items for a discount. You don't really do bundle deals; say so in character.");
+  }
+  for (const t of hooks) t.onPlayerTurn?.(tc);
 
   const dynamicFloor = computeDynamicFloor(state, config);
   const maxStep = computeMaxStep(state, config);
@@ -188,6 +198,8 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
         decision = { kind: "let_go" };
       }
     }
+  } else if (tc.forced) {
+    decision = tc.forced;
   } else if (offer !== null && offer >= state.currentAsk) {
     decision = { kind: "deal", price: state.currentAsk, reason: "met_ask" };
   } else if (
@@ -201,14 +213,22 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
     decision = { kind: "end", reason: finalReason };
   } else {
     const hi = state.currentAsk;
-    const stepDown = offer !== null ? maxStep : maxStep * 0.5; // small goodwill drop when just chatting
+    // Small goodwill drop when just chatting; traits can add room (e.g. a fair point about a flaw).
+    const stepDown = (offer !== null ? maxStep : maxStep * 0.5) + tc.extraConcession;
     let lo = Math.max(dynamicFloor, state.currentAsk - stepDown, offer ?? 0);
     lo = Math.min(roundUpToStep(lo, config.priceStep), hi); // never raise the ask
     decision = { kind: "counter", range: [lo, hi] };
   }
 
-  const plan: TurnPlan = { turn: state.turn, playerOffer: offer, dynamicFloor, maxStep, decision, injectionSuspected };
-  log(state, "decision", { decision, dynamicFloor, maxStep: Math.round(maxStep), mood: state.mood, patience: state.patience });
+  const plan: TurnPlan = { turn: state.turn, playerOffer: offer, dynamicFloor, maxStep, decision, injectionSuspected, notes: tc.notes };
+  log(state, "decision", {
+    decision,
+    dynamicFloor,
+    maxStep: Math.round(maxStep),
+    mood: state.mood,
+    patience: state.patience,
+    notes: tc.notes.length ? tc.notes : undefined,
+  });
   return { state, plan };
 }
 
@@ -226,9 +246,10 @@ export function isReplyConsistent(reply: string, plan: TurnPlan, state: RoundSta
   const candidates = findPriceCandidates(reply, { openingPrice: state.openingPrice }).filter(
     (c) => c.explicitUnit || c.value >= state.openingPrice * 0.05,
   );
-  const playerOffers = [...state.playerOffers];
+  // Quoting the player's own offers or the value of extras ("casing 100rb", "ongkir 25rb") is fine.
+  const okValues = [...state.playerOffers, ...state.extras.map((e) => e.value)];
   return candidates.every(
-    (c) => c.value >= allowedLow * 0.99 || playerOffers.some((o) => Math.abs(o - c.value) <= o * 0.01),
+    (c) => c.value >= allowedLow * 0.99 || okValues.some((o) => Math.abs(o - c.value) <= o * 0.01),
   );
 }
 
@@ -338,6 +359,7 @@ export function resolveTurn(
       state.currentAsk = d.price;
       state.endReason = d.reason;
       if (state.flags.callbackOffered) state.flags.callbackSucceeded = true;
+      if (state.flags.bundled) state.flags.bundleRewarded = true;
       log(state, "deal", { price: d.price, reason: d.reason });
       break;
     case "let_go":

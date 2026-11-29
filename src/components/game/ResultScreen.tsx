@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { PlayerLine, SellerLine } from "@/components/chat/Chat";
 import { usePrefs } from "@/components/PrefsProvider";
-import { BuSitiPortrait } from "@/components/pixel/BuSitiPortrait";
+import { SellerPortrait } from "@/components/pixel/portraits";
 import { formatRupiah } from "@/lib/engine/price-parse";
 import { BADGES } from "@/lib/game/badges";
 import type { Debrief, DebriefResponse, Reveal, RoundResult, TranscriptEntry } from "@/lib/game/types";
@@ -50,6 +50,8 @@ function endReasonKey(reason: string | null) {
       return "noDealMaghrib" as const;
     case "max_turns":
       return "noDealMaxTurns" as const;
+    case "insulted":
+      return "noDealInsulted" as const;
     default:
       return "noDealPatience" as const;
   }
@@ -107,7 +109,7 @@ export function ResultScreen({
     const lines = [
       `Tawar Dong! · ${seller.name} (${seller.location})`,
       deal
-        ? `${seller.item.emoji} ${formatRupiah(seller.openingPrice)} → ${formatRupiah(result.finalPrice!)} · Grade ${result.grade} · ${Math.round((result.discountCaptured ?? 0) * 100)}%`
+        ? `${seller.item.emoji} ${formatRupiah(seller.openingPrice)} → ${formatRupiah(result.effectivePrice!)}${result.extrasValue ? ` (${t("effective")})` : ""} · Grade ${result.grade} · ${Math.round((result.discountCaptured ?? 0) * 100)}%`
         : `${seller.item.emoji} DEAL GAGAL`,
       result.badges.length ? result.badges.map((b) => `${BADGES[b].emoji} ${BADGES[b].name}`).join(" ") : "",
       typeof window !== "undefined" ? window.location.origin : "",
@@ -137,7 +139,7 @@ export function ResultScreen({
         ) : (
           <div className="mt-4 flex flex-col items-center gap-2">
             <div className="anim-bob">
-              <BuSitiPortrait expression="annoyed" size={72} />
+              <SellerPortrait sellerId={seller.id} expression="annoyed" size={72} />
             </div>
             <p className="text-sm text-muted">
               👋 {t(endReasonKey(result.endReason))}
@@ -149,8 +151,13 @@ export function ResultScreen({
       {deal && (
         <section className="pixel-box grid grid-cols-3 items-center gap-3 p-4">
           <div>
-            <div className="pixel text-[0.5rem] text-muted">{t("finalPrice")}</div>
-            <div className="pixel money-glow text-xs sm:text-sm">{formatRupiah(result.finalPrice!)}</div>
+            <div className="pixel text-[0.5rem] text-muted">{result.extrasValue ? t("effectivePrice") : t("finalPrice")}</div>
+            <div className="pixel money-glow text-xs sm:text-sm">{formatRupiah(result.effectivePrice!)}</div>
+            {result.extrasValue > 0 && (
+              <div className="mt-1 text-[0.65rem] leading-tight text-muted">
+                {formatRupiah(result.finalPrice!)} − {formatRupiah(result.extrasValue)}
+              </div>
+            )}
           </div>
           <div>
             <div className="pixel text-[0.5rem] text-muted">{t("discountCaptured")}</div>
@@ -197,7 +204,14 @@ export function ResultScreen({
         <section className="pixel-box border-magenta p-4" style={{ borderColor: "var(--neon-magenta)" }}>
           <h2 className="pixel mb-3 text-[0.6rem] text-magenta">🔓 {t("revealTitle")}</h2>
           <p className="pixel money-glow text-[0.65rem] leading-relaxed">{t("revealFloor", { name: seller.name, price: formatRupiah(reveal.baseFloor) })}</p>
-          <p className="mt-3 font-bold">🌅 {reveal.traitName}</p>
+          {reveal.bestEffectivePrice !== null && (
+            <p className="pixel mt-2 text-[0.55rem] leading-relaxed text-[var(--neon-green)]">
+              {t("revealBest", { price: formatRupiah(reveal.bestEffectivePrice) })}
+            </p>
+          )}
+          <p className="mt-3 font-bold">
+            {reveal.emoji} {reveal.traitName}
+          </p>
           <p className="mt-1 text-sm text-[var(--text)]">{reveal.text}</p>
         </section>
       )}
@@ -240,7 +254,7 @@ export function ResultScreen({
               </div>
             ) : null;
             return e.role === "seller" ? (
-              <SellerLine key={i} name={seller.name} text={e.text} expression="neutral" animate={false} />
+              <SellerLine key={i} sellerId={seller.id} name={seller.name} text={e.text} expression="neutral" animate={false} />
             ) : (
               <PlayerLine key={i} text={playerText(e, t)} sub={e.tactics?.filter((x) => x !== "none").join(" · ")} annotation={note} />
             );
@@ -255,8 +269,8 @@ export function ResultScreen({
         <button type="button" onClick={share} className="btn-arcade flex-1 bg-cyan text-navy">
           {copied ? `✓ ${t("copied")}` : `⇪ ${t("share")}`}
         </button>
-        <Link href="/" className="btn-arcade flex-1 bg-[var(--navy-700)] text-center text-[var(--text)]">
-          ⌂ {t("home")}
+        <Link href="/map" className="btn-arcade flex-1 bg-[var(--navy-700)] text-center text-[var(--text)]">
+          🗺 {t("backToMap")}
         </Link>
       </div>
     </div>
@@ -266,6 +280,7 @@ export function ResultScreen({
 export function playerText(e: TranscriptEntry, t: ReturnType<typeof usePrefs>["t"]): string {
   if (e.action === "walk_away") return t("playerWalked");
   if (e.action === "accept") return t("playerAccepted");
+  if (e.action === "bundle" && !e.text) return t("playerBundled");
   if (!e.text && e.offer) return t("playerOffered", { price: formatRupiah(e.offer) });
   return e.text;
 }

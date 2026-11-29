@@ -32,6 +32,11 @@ export type PublicView = {
   patienceMax: number;
   clockMinutes: number | null;
   walkedAway: boolean;
+  bundled: boolean;
+  /** Non-price value in the deal (bundled item, perks). */
+  extras: { id: string; label: { id: string; en: string }; value: number }[];
+  /** currentAsk minus the value of extras. */
+  effectiveAsk: number;
   unranked: boolean;
 };
 
@@ -62,8 +67,11 @@ export type DevTurnInfo = {
 
 export type Reveal = {
   baseFloor: number;
+  /** Best effective price possible with bundles/perks, when different from the cash floor. */
+  bestEffectivePrice: number | null;
   traitName: string;
   text: string;
+  emoji: string;
 };
 
 export type StartResponse = {

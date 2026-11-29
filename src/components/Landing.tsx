@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePrefs } from "@/components/PrefsProvider";
-import { BuSitiPortrait } from "@/components/pixel/BuSitiPortrait";
+import { SellerPortrait } from "@/components/pixel/portraits";
 import { TanahAbangScene } from "@/components/pixel/TanahAbangScene";
 import { Toggle } from "@/components/hud/Hud";
 
@@ -30,12 +30,12 @@ export function Landing() {
 
         <div className="relative z-10 mx-auto flex max-w-3xl flex-col items-center px-4 pb-16 pt-12 text-center">
           <div className="anim-bob mb-4 border-4 border-navy bg-[var(--navy-700)] shadow-[6px_6px_0_var(--navy-900)]">
-            <BuSitiPortrait expression="happy" size={96} />
+            <SellerPortrait sellerId="bu-siti" expression="happy" size={96} />
           </div>
           <h1 className={`display-slant text-6xl text-kunyit sm:text-8xl ${prefs.crt ? "crt-glow" : ""}`}>TAWAR DONG!</h1>
           <p className="mt-5 max-w-xl text-lg font-semibold text-[var(--text)]">{t("tagline")}</p>
           <Link
-            href="/play/bu-siti"
+            href="/map"
             className="btn-arcade mt-8 bg-kunyit px-8 py-4 text-base text-navy"
             style={{ fontFamily: "var(--font-display)" }}
           >
@@ -48,7 +48,7 @@ export function Landing() {
         <div className="relative z-10 h-12 overflow-hidden border-t-2 border-navy bg-navy/80" aria-hidden>
           <div className="pixel absolute inset-x-0 top-1 text-center text-[0.5rem] text-muted">{t(OJEK_TIPS[0])}</div>
           <div className="absolute bottom-1 text-2xl" style={{ animation: "ojek 9s linear infinite" }}>
-            🛵💨
+            <span className="inline-block -scale-x-100">🛵💨</span>
           </div>
         </div>
       </section>

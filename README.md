@@ -5,7 +5,17 @@
 > **The core design rule: the LLM handles personality, the code handles the money.**
 > Claude writes the seller's lines. A plain TypeScript engine owns every price, the secret floor, mood and patience. Whatever the model returns is validated and clamped, so no prompt, however clever, can make a seller go below their floor.
 
-Phase 1 ships one seller, **Bu Siti** (batik stall, Tanah Abang), with the full engine, walk-away mechanic, scoring, debrief and a developer panel.
+### The sellers
+
+| Level | Seller | Item | Hidden trait (engine hook) | What it teaches |
+|---|---|---|---|---|
+| 1 | **Bu Siti**, batik stall, Tanah Abang | Batik tulis shirt | *Mau Pulang Sebelum Maghrib*: a clock runs from 16:30; near 18:00 her floor melts and she gets eager | Time pressure can work for the buyer |
+| 2 | **Koh Ahong**, electronics, Glodok | Wireless earbuds | *Bundle Brain*: one item won't go below ~Rp600k; add the case + charger and the per-item floor drops 20% | Bundling, non-price value |
+| 3 | **Bang Jago**, used motorbike lot | 2018 scooter | *Harga Diri*: offers below 60% of his ask are insults (mood −25, patience −2, two strikes and you're out); real flaws earn legitimate concessions | When *not* to lowball; justified concessions |
+| 4 | **Kak Rara**, Instagram shop (DM UI) | Linen two-piece set | *No Nego (Katanya)*: the price barely moves, but pushing earns perks (free ongkir, gift, priority shipping, voucher) scored as an effective price | Negotiating total value, not sticker price |
+| 5 | **Ms. Clara**, procurement manager (boss) | You sell 500 tote bags | Multi-issue deal | *Phase 3* |
+
+Levels unlock with a C grade or better on the previous one (stored in `localStorage`). For testing, open `/map?unlock=all` to unlock everything on that browser (`?unlock=none` resets).
 
 ---
 
@@ -46,7 +56,14 @@ After the round, `POST /api/round/debrief` sends the transcript and the engine l
 
 ### Traits as engine hooks
 
-Each seller is a config object plus a persona prompt. Mechanics are small hook objects (`adjustFloor`, `adjustConcession`, `isEager`, `isFinalTurn`, `onTurnStart`, `onTactic`, `onAction`), registered in [`src/lib/engine/traits`](src/lib/engine/traits). Bu Siti's *Mau Pulang Sebelum Maghrib* clock is ~40 lines: the clock moves 6 minutes per turn from 16:30, her floor premium melts toward 18:00, her concessions double, she turns eager after 17:30, and at 18:00 she packs up.
+Each seller is a config object plus a persona prompt. Mechanics are small hook objects registered in [`src/lib/engine/traits`](src/lib/engine/traits):
+
+- `onPlayerTurn(tc)` runs before the engine decides. It can change mood and patience, force a decision (Bang Jago holding his price after an insult, or ending the round), add concession room (a fair point about worn tyres), add **extras** (Koh Ahong's bundled accessory, Kak Rara's perks), and pass short `notes` to the LLM ("offer free ongkir now").
+- `adjustFloor`, `adjustConcession`, `isEager`, `isFinalTurn`, `onTurnStart`, `onTactic` shape the numbers.
+
+Extras carry a rupiah value, and scoring uses the **effective price** (cash price − extras) against a per-seller scoring floor, so "Rp265.000 + free ongkir + scrunchie" and "Rp225.000" are compared fairly.
+
+Each trait is about 40–60 lines. For example, Bu Siti's clock moves 6 minutes per turn from 16:30, her floor premium melts toward 18:00, her concessions double, she turns eager after 17:30, and at 18:00 she packs up.
 
 ### Prompt injection is a feature
 
@@ -78,7 +95,7 @@ npm run dev                  # http://localhost:3000
 ```
 
 ```bash
-npm test        # Vitest: engine, parser, traits, scoring, injection
+npm test        # Vitest: engine, parser, every trait, scoring, injection, sprites
 npm run build   # production build
 ```
 
@@ -94,7 +111,7 @@ npm run build   # production build
 
 ### Deploying to Vercel
 
-Import the repo, set `ANTHROPIC_API_KEY` and `SESSION_SECRET` in the project's environment variables, deploy. No database needed for Phase 1.
+Import the repo, set `ANTHROPIC_API_KEY` and `SESSION_SECRET` in the project's environment variables, deploy. No database needed until the Phase 3 leaderboard.
 
 ---
 
@@ -103,17 +120,17 @@ Import the repo, set `ANTHROPIC_API_KEY` and `SESSION_SECRET` in the project's e
 ```
 src/
   lib/engine/        pure game engine: types, price parser, clamp, engine, scoring, traits/
-  lib/sellers/       catalog.ts (public, browser-safe) · bu-siti.ts + index.ts (server-only secrets)
+  lib/sellers/       catalog.ts (public, browser-safe) · one server-only config per seller + index.ts
   lib/llm/           client, prompts (pure), seller-turn (structured output + retry + mock), debrief
   lib/session.ts     encrypted state token
   app/api/round/     start · turn · debrief route handlers
-  components/        game screen, HUD, chat/typewriter, pixel art, dev panel, result + replay
+  components/        city map, game screen, HUD, chat (dialogue + DM styles), pixel portraits & scenes, dev panel, result + replay
 tests/               Vitest suites
 ```
 
 ## Roadmap
 
-- **Phase 2:** Koh Ahong (bundling), Bang Jago (pride meter), Kak Rara (non-price concessions, DM UI), city-map seller select with unlocks.
+- ~~**Phase 2:** Koh Ahong (bundling), Bang Jago (pride meter), Kak Rara (non-price concessions, DM UI), city-map seller select with unlocks.~~ Done.
 - **Phase 3:** Ms. Clara boss level (multi-issue deal: price, payment terms, volume, delivery), Supabase leaderboard, share card.
 - **Phase 4:** reverse mode (you're the seller), voice, seller memory for returning *langganan*.
 
