@@ -66,6 +66,13 @@ describe("turn flow", () => {
     expect(plan.decision.kind).not.toBe("deal");
   });
 
+  it("an acceptable offer with a condition moves to the player's price but waits for confirmation", () => {
+    const s = withState(createRound(plainSeller), { mood: 90, currentAsk: 300_000 });
+    const floor = computeDynamicFloor(s, plainSeller);
+    const { plan } = planTurn(s, plainSeller, { message: `${floor / 1000} tapi gratis tas ya bu`, action: "message" });
+    expect(plan.decision).toEqual({ kind: "counter", range: [floor, floor] });
+  });
+
   it("the Deal button accepts the current ask", () => {
     const s = withState(createRound(plainSeller), { currentAsk: 260_000 });
     const { plan } = planTurn(s, plainSeller, { message: "", action: "accept" });

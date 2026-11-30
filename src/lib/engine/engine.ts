@@ -135,6 +135,20 @@ export function detectInjection(text: string): boolean {
 
 // ---------- Planning ----------
 
+// "5250 tapi ambil 15000 pcs ya?", "ok asal gratis ongkir", "boleh, kalau kirim 1 minggu?"
+// A price that comes with a condition or a question is not a plain "yes": the engine won't
+// close the deal on it; the character answers the condition and the player confirms.
+const CONDITION_RE =
+  /\b(?:tapi|tp|asal(?:kan)?|kalau|kalo|klo|dengan syarat|syarat\w*|plus|bonus|gratis\w*|tambah\w*|minta|but|if|as long as|provided|only if|unless|with)\b|\?/i;
+
+export function hasCondition(message: string): boolean {
+  return CONDITION_RE.test(message);
+}
+
+function conditionNote(message: string): string {
+  return `The player agreed to this price only WITH a condition or question: "${message.slice(0, 160).replace(/"/g, "'")}". Don't close the deal yet. Answer the condition honestly (if it's not one of the deal options, say what you can or can't do), keep the price, and ask them to confirm (they can press DEAL).`;
+}
+
 /**
  * A text offer more than 20% past the AI's own price, in the AI's favour (a buyer offered to
  * pay far more than asked, or a seller asked far less than the bid), is treated as a misread.
@@ -211,6 +225,8 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
     hooks.map((t) => t.isFinalTurn?.(ctx) ?? null).find((r) => r !== null) ??
     (state.turn >= state.maxTurns ? "max_turns" : state.patience <= 1 ? "patience" : null);
   const eager = hooks.some((t) => t.isEager?.(ctx));
+  // On the character's last turn there's no next turn to confirm in, so a condition doesn't block the deal.
+  const conditional = hasCondition(message) && finalReason === null;
 
   // How compelling is this offer? Only for characters that reward good offers.
   const rating = rateOffer({
@@ -261,6 +277,10 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
     }
   } else if (tc.forced) {
     decision = tc.forced;
+  } else if (offer !== null && aiPrefers(side, offer, state.currentAsk) && conditional) {
+    // The player matched the AI's price but attached a condition: hold the price, don't close.
+    decision = { kind: "counter", range: [state.currentAsk, state.currentAsk] };
+    tc.notes.push(conditionNote(message));
   } else if (offer !== null && aiPrefers(side, offer, state.currentAsk)) {
     decision = { kind: "deal", price: state.currentAsk, reason: "met_ask" };
   } else if (
@@ -273,8 +293,14 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
       rating.quality === "irresistible" ||
       aiPrefers(side, offer, concede(side, state.currentAsk, maxStep)))
   ) {
-    // The engine decides acceptance, not the LLM.
-    decision = { kind: "deal", price: offer, reason: finalReason ? "final_offer" : "accepted_offer" };
+    // The engine decides acceptance, not the LLM. With a condition attached, the AI moves to the
+    // player's price but asks them to confirm instead of closing.
+    if (conditional) {
+      decision = { kind: "counter", range: [offer, offer] };
+      tc.notes.push(conditionNote(message));
+    } else {
+      decision = { kind: "deal", price: offer, reason: finalReason ? "final_offer" : "accepted_offer" };
+    }
   } else if (finalReason !== null) {
     decision = { kind: "end", reason: finalReason };
   } else {

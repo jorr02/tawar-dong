@@ -124,6 +124,36 @@ describe("regression: terms typed in chat count, and payment ≠ delivery", () =
   });
 });
 
+describe("regression: a price with a condition attached doesn't close the deal", () => {
+  const terms = { payment: "net60", delivery: "w2", volume: "k10" };
+
+  it("'5250 per pcs tapi ambil 15000 pcs ya?' holds at her price and asks to confirm", () => {
+    const s = withState(createRound(ciNovi), { currentAsk: 5_250, turn: 6, mood: 72 });
+    const { plan } = planTurn(s, ciNovi, {
+      message: "Okey ci 5250 per pcs tapi ambil 15000 pcs ya? biar kita sama sama enak",
+      action: "message",
+      terms,
+    });
+    expect(plan.decision).toEqual({ kind: "counter", range: [5_250, 5_250] });
+    expect(plan.notes.join(" ")).toMatch(/only WITH a condition/);
+  });
+
+  it("a plain yes still closes the deal right away", () => {
+    const s = withState(createRound(ciNovi), { currentAsk: 5_250, turn: 6, mood: 72 });
+    for (const message of ["oke deal 5250", "5250", "sip ci, 5.250 per pcs"]) {
+      expect(planTurn(s, ciNovi, { message, action: "message", terms }).plan.decision).toMatchObject({ kind: "deal", price: 5_250 });
+    }
+    // The Deal button is always a plain yes.
+    expect(planTurn(s, ciNovi, { message: "", action: "accept", terms }).plan.decision).toMatchObject({ kind: "deal", price: 5_250 });
+  });
+
+  it("on her last turn a condition doesn't block the deal (there's no next turn to confirm in)", () => {
+    const s = withState(createRound(ciNovi), { currentAsk: 5_250, turn: 6, mood: 72, patience: 1 });
+    const { plan } = planTurn(s, ciNovi, { message: "5250 tapi kirim cepat ya", action: "message", terms });
+    expect(plan.decision.kind).toBe("deal");
+  });
+});
+
 describe("multi_issue trait", () => {
   it("terms she values raise her ceiling and lift her mood; your costs become extras", () => {
     const s = createRound(ciNovi);
