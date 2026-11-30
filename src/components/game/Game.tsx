@@ -23,6 +23,7 @@ import type {
   TurnResponse,
 } from "@/lib/game/types";
 import type { SellerPublic } from "@/lib/sellers/catalog";
+import { CHEAT_UNLOCKED_EVENT } from "@/lib/cheats";
 import { sfx } from "@/lib/sfx";
 import { CallbackFx } from "./CallbackFx";
 import { DevPanel } from "./DevPanel";
@@ -67,6 +68,9 @@ export function Game({ seller }: { seller: SellerPublic }) {
     // Unlocks live in localStorage, so check after hydration.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLocked(!isUnlocked(seller, loadProgress(), readUnlockAll()));
+    const onCheat = () => setLocked(false);
+    window.addEventListener(CHEAT_UNLOCKED_EVENT, onCheat);
+    return () => window.removeEventListener(CHEAT_UNLOCKED_EVENT, onCheat);
   }, [seller]);
 
   useEffect(() => {

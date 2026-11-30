@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Toggle } from "@/components/hud/Hud";
 import { usePrefs } from "@/components/PrefsProvider";
 import { hasPortrait, SellerPortrait } from "@/components/pixel/portraits";
 import { CityMapScene } from "@/components/pixel/scenes";
 import { formatRupiah } from "@/lib/engine/price-parse";
 import { BADGES, loadProgress, readUnlockAll, type Progress } from "@/lib/game/badges";
+import { CHEAT_UNLOCKED_EVENT, OPEN_CHEAT_PROMPT_EVENT } from "@/lib/cheats";
 import { previousSeller, SELLERS_PUBLIC, type SellerPublic } from "@/lib/sellers/catalog";
 
 const PASSING = ["S", "A", "B", "C"];
@@ -30,7 +31,21 @@ export function SellerSelect() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setProgress(loadProgress());
     setUnlockAll(readUnlockAll());
+    const onCheat = () => setUnlockAll(true);
+    window.addEventListener(CHEAT_UNLOCKED_EVENT, onCheat);
+    return () => window.removeEventListener(CHEAT_UNLOCKED_EVENT, onCheat);
   }, []);
+
+  // Easter egg for phones (no keyboard to type a cheat): tap the monument 5 times quickly.
+  const taps = useRef<number[]>([]);
+  function tapMonument() {
+    const now = Date.now();
+    taps.current = [...taps.current.filter((t) => now - t < 3000), now];
+    if (taps.current.length >= 5) {
+      taps.current = [];
+      window.dispatchEvent(new Event(OPEN_CHEAT_PROMPT_EVENT));
+    }
+  }
 
   return (
     <main className="mx-auto w-full max-w-4xl flex-1 px-4 pb-10 pt-2">
@@ -50,6 +65,15 @@ export function SellerSelect() {
       <div className="pixel-box relative mt-5 aspect-[3/2] w-full overflow-hidden">
         <CityMapScene />
         {prefs.crt && <div className="crt-scanlines" />}
+        {/* Hidden: the monument in the middle of the map. No label, not in the tab order. */}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden
+          onClick={tapMonument}
+          className="absolute h-[18%] w-[10%] -translate-x-1/2 cursor-default"
+          style={{ left: "49%", top: "30%" }}
+        />
         {SELLERS_PUBLIC.map((s) => {
           const open = isUnlocked(s, progress, unlockAll);
           const pin = (

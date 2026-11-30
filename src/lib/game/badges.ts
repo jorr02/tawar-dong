@@ -39,6 +39,16 @@ export function saveResult(sellerId: string, grade: string | null, badges: Badge
 
 const UNLOCK_ALL_KEY = "tawar-dong:unlock-all";
 
+/** Turn "unlock every level" on or off for this browser (the hesoyam cheat, or ?unlock=all). */
+export function setUnlockAll(on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(UNLOCK_ALL_KEY, "1");
+    else window.localStorage.removeItem(UNLOCK_ALL_KEY);
+  } catch {
+    /* storage blocked: unlock lasts for this page only */
+  }
+}
+
 /** Testing aid: /map?unlock=all opens every available level on this browser (?unlock=none resets). */
 export function readUnlockAll(): boolean {
   try {

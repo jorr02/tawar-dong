@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Bungee, Nunito, Press_Start_2P } from "next/font/google";
+import { CheatCodes } from "@/components/CheatCodes";
 import { PrefsProvider } from "@/components/PrefsProvider";
 import "./globals.css";
 
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <PrefsProvider>
           <div className="flex-1 flex flex-col">{children}</div>
+          <CheatCodes />
           <footer className="px-4 py-3 text-center text-xs text-muted bg-navy/80">
             Sellers are AI characters. Prices are fictional. · Penjualnya karakter AI, harganya fiktif.
           </footer>
