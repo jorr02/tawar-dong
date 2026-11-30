@@ -117,7 +117,7 @@ export function DmScene() {
   );
 }
 
-/** Ci Novi's office above her garment factory: night skyline, garment racks, a tray of gold buttons. */
+/** Ci Novi's office above the Larke Textile workshop in Tanah Abang: night skyline, garment racks, a tray of gold buttons. */
 export function FactoryOfficeScene() {
   const fabrics = ["#5a1b3a", "#ffc928", "#3ff0ff", "#f4f1ff", "#8a5cff", "#ff5a6e"];
   return (

@@ -13,7 +13,7 @@
 | 2 | **Koh Ahong**, electronics, Glodok | Wireless earbuds | *Bundle Brain*: one item won't go below ~Rp600k; add the case + charger and the per-item floor drops 20% | Bundling, non-price value |
 | 3 | **Bang Jago**, used motorbike lot | 2018 scooter | *Harga Diri*: offers below 60% of his ask are insults (mood −25, patience −2, two strikes and you're out); real flaws earn legitimate concessions | When *not* to lowball; justified concessions |
 | 4 | **Kak Rara**, Instagram shop (DM UI) | Linen two-piece set | *No Nego (Katanya)*: the price barely moves, but pushing earns perks (free ongkir, gift, priority shipping, voucher) scored as an effective price | Negotiating total value, not sticker price |
-| 5 | **Ci Novi**, owner of clothing brand *Rumah Novi* and its garment factory (boss) | **You sell** her 10.000 gold-plated buttons | *Multi-Issue Deal*: she negotiates price, payment terms, delivery and volume, and secretly values 60-day terms and fast delivery far more than they cost you. Her "two other vendors" line is half a bluff | Logrolling, package offers, testing a bluff, knowing your walk-away point |
+| 5 | **Ci Novi**, owner of *Larke Textile* in Tanah Abang (boss) | **You sell** her 10.000 gold-plated buttons | *Multi-Issue Deal*: she negotiates price, payment terms, delivery and volume, and secretly values 60-day terms and fast delivery far more than they cost you. Her "two other vendors" line is half a bluff | Logrolling, package offers, testing a bluff, knowing your walk-away point |
 
 Levels unlock with a C grade or better on the previous one (stored in `localStorage`). For testing, open `/map?unlock=all` to unlock everything on that browser (`?unlock=none` resets).
 
@@ -60,6 +60,10 @@ Each seller is a config object plus a persona prompt. Mechanics are small hook o
 
 - `onPlayerTurn(tc)` runs before the engine decides. It can change mood and patience, force a decision (Bang Jago holding his price after an insult, or ending the round), add concession room (a fair point about worn tyres), add **extras** (Koh Ahong's bundled accessory, Kak Rara's perks), and pass short `notes` to the LLM ("offer free ongkir now").
 - `adjustFloor`, `adjustConcession`, `isEager`, `isFinalTurn`, `onTurnStart`, `onTactic` shape the numbers.
+
+**Compelling offers move faster.** Before the LLM replies, the engine rates the offer from facts it can check (is the price realistic, how has the relationship gone, did the player use the right tactic for this character this turn) in [`offer-quality.ts`](src/lib/engine/offer-quality.ts). Strong offers double the usual move; irresistible ones move most of the way, or close the deal at the player's own price. Only characters with `rewardsGoodOffers` use it (Bu Siti, Koh Ahong, Ci Novi); Kak Rara and Bang Jago stay stubborn by design. Typing "this is irresistible!" scores nothing.
+
+**Reading prices and terms from chat** is the riskiest part, so it's defensive: quantities and durations ("1 pack", "1000pcs", "2 minggu") and word repetition ("temen2") are never read as prices, a number that looks like a misread can never close a deal by itself, and payment terms vs delivery time typed in chat ("termin bayar 1 bulan", "kirim 2 minggu") are mapped to the deal options in [`terms-parse.ts`](src/lib/engine/terms-parse.ts). Every bug found in playtesting became a regression test.
 
 Extras carry a rupiah value, and scoring uses the **effective price** (cash price − extras) against a per-seller scoring floor, so "Rp265.000 + free ongkir + scrunchie" and "Rp225.000" are compared fairly.
 

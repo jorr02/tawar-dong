@@ -1,4 +1,5 @@
 // Core types for the Tawar Dong! game engine.
+import type { OfferQuality } from "./offer-quality";
 import type { Side } from "./side";
 // The engine is pure TypeScript: no I/O, no LLM, fully deterministic given its inputs.
 
@@ -23,7 +24,8 @@ export type TraitId = "maghrib_clock" | "bundle" | "pride" | "non_price" | "mult
 
 export type PlayerAction = "message" | "offer" | "walk_away" | "accept" | "bundle";
 
-export type Honorific = "Mas" | "Mbak" | "Kak";
+/** What the seller calls the player: "Mas", "Mbak", "Kak", or a custom nickname (sanitized). */
+export type Honorific = string;
 
 export type RoundStatus = "active" | "deal" | "no_deal";
 
@@ -31,6 +33,8 @@ export type EngineEventType =
   | "round_start"
   | "turn_start"
   | "offer_parsed"
+  | "offer_ignored"
+  | "offer_rated"
   | "injection_suspected"
   | "decision"
   | "llm_clamped"
@@ -52,12 +56,16 @@ export type EngineEvent = {
 /** One negotiable issue besides price (boss level): payment terms, delivery, volume. */
 export type DealIssue = {
   id: string;
+  /** Lets the engine read this issue from chat ("termin 30 hari", "kirim 2 minggu"). */
+  kind?: "payment" | "delivery" | "volume";
   label: { id: string; en: string };
   options: {
     id: string;
     label: { id: string; en: string };
     /** What this option costs the player per unit (financing, rush overtime…). Public. */
     yourCost: number;
+    /** Payment: days of credit (cash = 0). Delivery: days until the goods arrive. */
+    days?: number;
   }[];
   defaultOption: string;
 };
@@ -188,6 +196,11 @@ export type SellerConfig = {
     bluffRe: RegExp;
   };
 
+  /** Good offers get bigger moves and faster deals (see offer-quality.ts). Off for stubborn characters. */
+  rewardsGoodOffers?: boolean;
+  /** Character-specific good moves read from the player's message. */
+  goodOfferSignals?: { re: RegExp; reason: string }[];
+
   /** Extra mood for specific product knowledge (Koh Ahong). */
   knowledgeRe?: RegExp;
 };
@@ -226,6 +239,9 @@ export type TurnPlan = {
   injectionSuspected: boolean;
   /** Trait-generated context for the LLM ("the player just insulted you", "offer free ongkir"…). */
   notes: string[];
+  /** How compelling the offer was (only for characters that reward good offers). */
+  quality: OfferQuality;
+  qualityReasons: string[];
 };
 
 export type TurnOutcome = {
@@ -260,6 +276,8 @@ export type TurnContext = TraitContext & {
   forced: Decision | null;
   /** Extra room (rupiah) the seller may concede this turn. */
   extraConcession: number;
+  /** Good moves for this character this turn; they make the offer more compelling. */
+  goodSignals: string[];
   /** Proposed deal package (multi-issue levels). */
   terms?: Record<string, string>;
 };

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createRound, fillTemplate } from "@/lib/engine/engine";
+import { sanitizeNickname } from "@/lib/game/nickname";
 import type { StartResponse } from "@/lib/game/types";
 import { publicView } from "@/lib/game/view";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
@@ -8,7 +9,7 @@ import { sealSession } from "@/lib/session";
 
 const Body = z.object({
   sellerId: z.string().max(40),
-  honorific: z.enum(["Mas", "Mbak", "Kak"]).default("Kak"),
+  honorific: z.string().max(60).optional(),
 });
 
 export async function POST(request: Request) {
@@ -21,10 +22,11 @@ export async function POST(request: Request) {
   const config = getSellerConfig(parsed.data.sellerId);
   if (!config) return Response.json({ error: "not_found", message: "Seller not found" }, { status: 404 });
 
+  const honorific = sanitizeNickname(parsed.data.honorific);
   const state = createRound(config);
-  const transcript = [{ role: "seller" as const, text: fillTemplate(config.greeting, { honorific: parsed.data.honorific }), turn: 0 }];
-  const token = await sealSession({ v: 1, state, transcript, honorific: parsed.data.honorific, devPeek: false });
+  const transcript = [{ role: "seller" as const, text: fillTemplate(config.greeting, { honorific }), turn: 0 }];
+  const token = await sealSession({ v: 1, state, transcript, honorific, devPeek: false });
 
-  const body: StartResponse = { token, view: publicView(state, false), transcript };
+  const body: StartResponse = { token, honorific, view: publicView(state, false), transcript };
   return Response.json(body);
 }

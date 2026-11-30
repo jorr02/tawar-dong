@@ -72,6 +72,58 @@ describe("buyer mode (Ci Novi buys, the player sells)", () => {
   });
 });
 
+describe("regression: Ci Novi closed a deal the player never agreed to", () => {
+  const MESSAGE =
+    "Hmmm jujur ci harga cici nya juga belum masuk, tapi melihat cici pemain besar saya mau deh turunin jadi 5.300, next saya kasi bonus 1 pack isi 1000pcs gimana";
+
+  it("reads the player's ask as Rp5.300 and keeps negotiating", () => {
+    const s = withState(createRound(ciNovi), { currentAsk: 4_850, turn: 5 });
+    const { plan } = planTurn(s, ciNovi, { message: MESSAGE, action: "message" });
+    expect(plan.playerOffer).toBe(5_300);
+    expect(plan.decision.kind).not.toBe("deal");
+  });
+
+  it("a misread number far below her bid never closes the deal", () => {
+    const s = withState(createRound(ciNovi), { currentAsk: 4_850, turn: 5 });
+    const { state, plan } = planTurn(s, ciNovi, { message: "oke 1000 deh", action: "message" });
+    expect(plan.playerOffer).toBeNull();
+    expect(plan.decision.kind).not.toBe("deal");
+    expect(state.log.some((e) => e.type === "offer_ignored")).toBe(true);
+    expect(plan.notes.join(" ")).toMatch(/doesn't look like a real price offer/);
+  });
+
+  it("the Deal button and the stepper still close deals normally", () => {
+    const s = withState(createRound(ciNovi), { currentAsk: 4_850, turn: 5 });
+    expect(planTurn(s, ciNovi, { message: "", action: "accept" }).plan.decision).toMatchObject({ kind: "deal", price: 4_850 });
+    expect(planTurn(s, ciNovi, { message: "", action: "offer", offer: 4_800 }).plan.decision).toMatchObject({ kind: "deal", price: 4_850 });
+  });
+});
+
+describe("regression: terms typed in chat count, and payment ≠ delivery", () => {
+  it("'termin bayar jadi 1 bulan' + 'pengiriman 2 minggu' update the package and her ceiling", () => {
+    const s = createRound(ciNovi);
+    const { state, plan } = planTurn(s, ciNovi, {
+      message: "saya bisa percepat untuk pengiriman jadi 2 minggu ci, termin bayar jadi 1 bulan, harga 6.400 yah ci",
+      action: "message",
+      terms: { payment: "cash", delivery: "w6", volume: "k10" }, // dropdowns untouched
+    });
+    expect(state.terms).toEqual({ payment: "net30", delivery: "w2", volume: "k10" });
+    expect(state.baseFloor).toBe(6_100 + 250 + 450);
+    expect(plan.playerOffer).toBe(6_400);
+    const notes = plan.notes.join(" ");
+    expect(notes).toMatch(/PAYMENT terms \(termin/);
+    expect(notes).toMatch(/DELIVERY time \(pengiriman/);
+  });
+
+  it("'termin 3 minggu' stays a payment term and is counted as cash, with an explanation", () => {
+    const s = createRound(ciNovi);
+    const { state, plan } = planTurn(s, ciNovi, { message: "termin saya naikkan jadi 3 minggu tapi tetap 6.450 yah ci", action: "message" });
+    expect(state.terms?.delivery).toBe("w6");
+    expect(state.terms?.payment).toBe("cash");
+    expect(plan.notes.join(" ")).toMatch(/counts it as "Cash"/);
+  });
+});
+
 describe("multi_issue trait", () => {
   it("terms she values raise her ceiling and lift her mood; your costs become extras", () => {
     const s = createRound(ciNovi);

@@ -80,6 +80,11 @@ export function DevPanel({ turns, onClose }: { turns: DevTurnInfo[]; onClose: ()
               <Row k="mood_delta" v={`${x.clamped.llmMoodDelta ?? "—"} → ${x.clamped.moodDelta}${moodChanged ? " (clamped)" : ""}`} warn={moodChanged} />
               <Row k="mood / patience" v={`${x.mood} / ${x.patience}`} />
               <Row k="tactics" v={x.tactics.join(", ") || "—"} />
+              <Row
+                k="offer quality"
+                v={x.quality === "normal" ? "normal" : `${x.quality.toUpperCase()}: ${x.qualityReasons.join(", ")}`}
+                warn={x.quality !== "normal"}
+              />
               <Row k="tokens" v={x.usage ? `in ${x.usage.input_tokens} · out ${x.usage.output_tokens}` : "—"} />
               {(x.usedFallback || x.replyRejected || x.error) && (
                 <Row k="fallback" v={[x.replyRejected && "reply rejected (quoted a price below range)", x.usedFallback && "fallback line", x.error].filter(Boolean).join(" · ")} warn />

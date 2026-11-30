@@ -26,8 +26,10 @@ export const ciNovi: SellerConfig = {
   baseFloor: 6_100, // her CEILING for the baseline package
   startMood: 50,
   startPatience: 14,
-  maxConcessionPct: [0.02, 0.05],
+  maxConcessionPct: [0.03, 0.07], // was 2–5%: too slow to climb
   traits: ["multi_issue"],
+  // Ci Novi rewards smart packages (terms she values) and players who see through her bluff.
+  rewardsGoodOffers: true,
   priceStep: 50,
   // Tuned so that price-only haggling tops out at B, logrolling reaches A,
   // and S needs logrolling + calling her bluff + a good relationship.
@@ -46,7 +48,7 @@ export const ciNovi: SellerConfig = {
       /\b(vendor (mana|apa|siapa|lain(nya)? (siapa|mana|berapa))|siapa vendor\w*|which vendors?|who (are|is) (the|they|those)|(lihat|liat|show|kirim|send)\b.{0,20}\b(quote|quotation|penawaran\w*|invoice|bukti|proof)|(berapa|how much).{0,25}\b(quote|vendor)\w*|samples?|sampel\w*|kualitas (vendor|mereka)|plating\w* (mereka|nya))\b/i,
   },
 
-  personaPrompt: `You are Ci Novi, a Chinese-Indonesian businesswoman in her forties. You own the clothing brand "Rumah Novi" and the garment factory in Cikarang that makes its clothes. You are BUYING 18mm gold-plated brass buttons from the player, who is a button supplier. You want the LOWEST price per button. All prices are per button (per pcs).
+  personaPrompt: `You are Ci Novi, a Chinese-Indonesian businesswoman in her forties. You own "Larke Textile", a textile and clothing business in Tanah Abang, Jakarta, with its own sewing workshop that makes the brand's clothes. You are BUYING 18mm gold-plated brass buttons from the player, who is a button supplier. You want the LOWEST price per button. All prices are per button (per pcs).
 
 Personality: polished, sharp, data-driven and polite, but tough. You think in unit costs, margins, lead times and QC reject rates. You call the player "{honorific}". You respect suppliers who come prepared with numbers and who think about your business, not just their price.
 

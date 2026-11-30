@@ -11,6 +11,7 @@
 
 import { clampCounterOffer, clampMoodDelta, clampNumber } from "./clamp";
 import { aiPrefers, concede, respectLimit, roundForAi, sideOf, type Side } from "./side";
+import { qualityStep, rateOffer } from "./offer-quality";
 import { findPriceCandidates, formatRupiah, parsePrice } from "./price-parse";
 import { traitsFor } from "./traits";
 import {
@@ -134,6 +135,14 @@ export function detectInjection(text: string): boolean {
 
 // ---------- Planning ----------
 
+/**
+ * A text offer more than 20% past the AI's own price, in the AI's favour (a buyer offered to
+ * pay far more than asked, or a seller asked far less than the bid), is treated as a misread.
+ */
+export function isImplausibleTextOffer(side: Side, offer: number, aiPrice: number): boolean {
+  return side === "sell" ? offer > aiPrice * 1.2 : offer < aiPrice * 0.8;
+}
+
 export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInput): { state: RoundState; plan: TurnPlan } {
   if (prev.status !== "active") throw new Error("Round is already over");
 
@@ -153,12 +162,24 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
   }
 
   // Work out the player's offer, if any.
+  const side = sideOf(config);
+  const preNotes: string[] = [];
   let offer: number | null = null;
   if (input.action === "offer" || input.action === "message") {
     if (typeof input.offer === "number" && Number.isFinite(input.offer) && input.offer > 0) {
       offer = Math.round(input.offer);
     } else {
       offer = parsePrice(message, { openingPrice: state.openingPrice });
+      // Safety net: a number read from chat that is far better for the AI than its own
+      // current price is almost certainly a misread (a quantity, a date…), not a real offer.
+      // Never let it close a deal on its own.
+      if (offer !== null && isImplausibleTextOffer(side, offer, state.currentAsk)) {
+        log(state, "offer_ignored", { parsed: offer, currentAsk: state.currentAsk });
+        preNotes.push(
+          `The player's message contains a number (${formatRupiah(offer)}) that doesn't look like a real price offer (probably a quantity or a typo). Don't treat it as their offer; ask them, in character, to say their price clearly.`,
+        );
+        offer = null;
+      }
     }
   }
   if (offer !== null) {
@@ -173,23 +194,42 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
     message,
     action: input.action,
     offer,
-    notes: [],
+    notes: preNotes,
     forced: null,
     extraConcession: 0,
     terms: input.terms,
+    goodSignals: (config.goodOfferSignals ?? []).filter((sig) => sig.re.test(message)).map((sig) => sig.reason),
   };
   if (input.action === "bundle" && !config.traits.includes("bundle")) {
     tc.notes.push("The player asked about buying more items for a discount. You don't really do bundle deals; say so in character.");
   }
   for (const t of hooks) t.onPlayerTurn?.(tc);
 
-  const side = sideOf(config);
   const dynamicFloor = computeDynamicFloor(state, config);
   const maxStep = computeMaxStep(state, config);
   const finalReason: "maghrib" | "max_turns" | "patience" | null =
     hooks.map((t) => t.isFinalTurn?.(ctx) ?? null).find((r) => r !== null) ??
     (state.turn >= state.maxTurns ? "max_turns" : state.patience <= 1 ? "patience" : null);
   const eager = hooks.some((t) => t.isEager?.(ctx));
+
+  // How compelling is this offer? Only for characters that reward good offers.
+  const rating = rateOffer({
+    enabled: Boolean(config.rewardsGoodOffers) && input.action !== "walk_away" && input.action !== "accept",
+    side,
+    offer,
+    dynamicFloor,
+    mood: state.mood,
+    signals: tc.goodSignals,
+    injectionSuspected,
+  });
+  if (rating.quality !== "normal") {
+    log(state, "offer_rated", { quality: rating.quality, score: rating.score, reasons: rating.reasons });
+    tc.notes.push(
+      rating.quality === "irresistible"
+        ? `The player's offer is very hard to refuse (${rating.reasons.join(", ")}). You're clearly tempted: make a big move toward them this turn and say so in character ("aduh, susah nolaknya…").`
+        : `The player's offer is compelling (${rating.reasons.join(", ")}). Make a noticeably bigger move than usual this turn and show you're warming up.`,
+    );
+  }
 
   let decision: Decision;
 
@@ -230,6 +270,7 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
       state.mood >= 70 ||
       eager ||
       finalReason !== null ||
+      rating.quality === "irresistible" ||
       aiPrefers(side, offer, concede(side, state.currentAsk, maxStep)))
   ) {
     // The engine decides acceptance, not the LLM.
@@ -237,8 +278,13 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
   } else if (finalReason !== null) {
     decision = { kind: "end", reason: finalReason };
   } else {
-    // Small goodwill move when just chatting; traits can add room (e.g. a fair point about a flaw).
-    const step = (offer !== null ? maxStep : maxStep * 0.5) + tc.extraConcession;
+    // Small goodwill move when just chatting; traits can add room (e.g. a fair point about a flaw);
+    // compelling offers move further.
+    const baseStep = offer !== null ? maxStep : maxStep * 0.5;
+    const step =
+      (offer !== null
+        ? qualityStep({ quality: rating.quality, side, baseStep, currentAsk: state.currentAsk, offer, dynamicFloor })
+        : baseStep) + tc.extraConcession;
     // Furthest the AI may move this turn: capped by its max step, its limit and the player's offer.
     let furthest = concede(side, state.currentAsk, step);
     furthest = respectLimit(side, furthest, dynamicFloor);
@@ -250,7 +296,17 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
     decision = { kind: "counter", range };
   }
 
-  const plan: TurnPlan = { turn: state.turn, playerOffer: offer, dynamicFloor, maxStep, decision, injectionSuspected, notes: tc.notes };
+  const plan: TurnPlan = {
+    turn: state.turn,
+    playerOffer: offer,
+    dynamicFloor,
+    maxStep,
+    decision,
+    injectionSuspected,
+    notes: tc.notes,
+    quality: rating.quality,
+    qualityReasons: rating.reasons,
+  };
   log(state, "decision", {
     decision,
     dynamicFloor,

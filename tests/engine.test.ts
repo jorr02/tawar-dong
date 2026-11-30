@@ -59,6 +59,13 @@ describe("turn flow", () => {
     expect(plan.decision).toEqual({ kind: "deal", price: 350_000, reason: "met_ask" });
   });
 
+  it("a chat number far above the ask is treated as a misread, not a deal", () => {
+    const s = createRound(plainSeller);
+    const { plan } = planTurn(s, plainSeller, { message: "900 bu", action: "message" });
+    expect(plan.playerOffer).toBeNull();
+    expect(plan.decision.kind).not.toBe("deal");
+  });
+
   it("the Deal button accepts the current ask", () => {
     const s = withState(createRound(plainSeller), { currentAsk: 260_000 });
     const { plan } = planTurn(s, plainSeller, { message: "", action: "accept" });

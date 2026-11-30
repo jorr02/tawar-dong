@@ -91,6 +91,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
       const data = (await r.json()) as StartResponse;
       await sleep(Math.max(0, MIN_LOADING_MS - (Date.now() - started)));
       setToken(data.token);
+      setHonorific(data.honorific);
       setView(data.view);
       setTranscript(data.transcript);
       setAnimateFrom(0);
@@ -160,6 +161,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
 
       setToken(data.token);
       setView(data.view);
+      if (data.view.terms) setTerms(data.view.terms); // terms typed in chat update the dropdowns
       setAnimateFrom(before.length + 1);
       setTranscript([...before, data.player, data.seller]);
       if (data.dev) setDevTurns((d) => [...d, data.dev!]);
@@ -345,7 +347,15 @@ export function Game({ seller }: { seller: SellerPublic }) {
                   text={e.text}
                   expression={isLast ? expression : "neutral"}
                   animate={i >= animateFrom}
-                  tag={e.callback ? "!!" : undefined}
+                  tag={
+                    e.callback
+                      ? "!!"
+                      : e.interest === "irresistible"
+                        ? t("interestIrresistible")
+                        : e.interest === "strong"
+                          ? t("interestStrong")
+                          : undefined
+                  }
                   onDone={isLast ? onLastLineDone : undefined}
                 />
               ) : (

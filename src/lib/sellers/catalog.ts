@@ -133,8 +133,8 @@ export const SELLERS_PUBLIC: SellerPublic[] = [
   {
     id: "ci-novi",
     name: "Ci Novi",
-    location: "Pabrik Rumah Novi · Cikarang",
-    locationBanner: "CIKARANG — PABRIK RUMAH NOVI",
+    location: "Larke Textile · Tanah Abang",
+    locationBanner: "TANAH ABANG — LARKE TEXTILE",
     avatarEmoji: "👩‍💼",
     level: 5,
     difficulty: 5,
@@ -142,7 +142,7 @@ export const SELLERS_PUBLIC: SellerPublic[] = [
     side: "buy",
     item: { name: "Kancing lapis emas", nameEn: "Gold-plated buttons", emoji: "🟡" },
     unit: { id: "/pcs", en: "/pc" },
-    quantityNote: { id: "kancing kuningan lapis emas 18mm buat koleksi baru Rumah Novi", en: "18mm gold-plated brass buttons for Rumah Novi's new collection" },
+    quantityNote: { id: "kancing kuningan lapis emas 18mm buat koleksi baru Larke Textile", en: "18mm gold-plated brass buttons for Larke Textile's new collection" },
     openingPrice: 4_500,
     playerBudget: 5_200,
     stepperStep: 50,
@@ -152,26 +152,29 @@ export const SELLERS_PUBLIC: SellerPublic[] = [
     issues: [
       {
         id: "payment",
+        kind: "payment",
         label: { id: "Pembayaran", en: "Payment" },
         defaultOption: "cash",
         options: [
-          { id: "cash", label: { id: "Cash", en: "Cash" }, yourCost: 0 },
-          { id: "net30", label: { id: "Tempo 30 hari", en: "30-day terms" }, yourCost: 50 },
-          { id: "net60", label: { id: "Tempo 60 hari", en: "60-day terms" }, yourCost: 110 },
+          { id: "cash", label: { id: "Cash", en: "Cash" }, yourCost: 0, days: 0 },
+          { id: "net30", label: { id: "Tempo 30 hari", en: "30-day terms" }, yourCost: 50, days: 30 },
+          { id: "net60", label: { id: "Tempo 60 hari", en: "60-day terms" }, yourCost: 110, days: 60 },
         ],
       },
       {
         id: "delivery",
+        kind: "delivery",
         label: { id: "Pengiriman", en: "Delivery" },
         defaultOption: "w6",
         options: [
-          { id: "w6", label: { id: "6 minggu", en: "6 weeks" }, yourCost: 0 },
-          { id: "w4", label: { id: "4 minggu", en: "4 weeks" }, yourCost: 80 },
-          { id: "w2", label: { id: "2 minggu (lembur)", en: "2 weeks (overtime)" }, yourCost: 220 },
+          { id: "w6", label: { id: "6 minggu", en: "6 weeks" }, yourCost: 0, days: 42 },
+          { id: "w4", label: { id: "4 minggu", en: "4 weeks" }, yourCost: 80, days: 28 },
+          { id: "w2", label: { id: "2 minggu (lembur)", en: "2 weeks (overtime)" }, yourCost: 220, days: 14 },
         ],
       },
       {
         id: "volume",
+        kind: "volume",
         label: { id: "Jumlah", en: "Volume" },
         defaultOption: "k10",
         options: [
@@ -185,7 +188,7 @@ export const SELLERS_PUBLIC: SellerPublic[] = [
       id: "Boss level. Kali ini KAMU yang jualan: kancing emas buat brand baju Ci Novi. Jago hitung, dan katanya ada dua vendor lain yang lebih murah…",
       en: "Boss level. This time YOU sell: gold buttons for Ci Novi's clothing brand. She's sharp with numbers and says two other vendors quoted lower…",
     },
-    map: { x: 82, y: 50, icon: "🏭" },
+    map: { x: 36, y: 56, icon: "🏭" }, // Tanah Abang, near Bu Siti's stall
     available: true,
   },
 ];

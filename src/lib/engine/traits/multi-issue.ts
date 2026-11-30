@@ -1,3 +1,4 @@
+import { parseTermsFromText } from "../terms-parse";
 import type { DealIssue, Extra, RoundState, SellerConfig, TraitHooks } from "../types";
 
 // Ci Novi's hidden trait: "Multi-Issue Deal" (boss level, the AI buys from the player).
@@ -50,10 +51,25 @@ export function bestDealValue(config: SellerConfig): number {
   return config.baseFloor + best;
 }
 
+const KIND_HINT: Record<NonNullable<DealIssue["kind"]>, string> = {
+  payment: "termin/tempo = when YOU pay after delivery",
+  delivery: "pengiriman = when the buttons ARRIVE",
+  volume: "jumlah = how many buttons",
+};
+
 export function describeTerms(config: SellerConfig, terms: Record<string, string>): string {
   return (config.issues ?? [])
-    .map((issue) => `${issue.label.en}: ${issue.options.find((o) => o.id === terms[issue.id])?.label.en ?? "?"}`)
-    .join(", ");
+    .map((issue) => {
+      const option = issue.options.find((o) => o.id === terms[issue.id]);
+      const hint = issue.kind ? ` (${KIND_HINT[issue.kind]})` : "";
+      return `${issue.label.en}${hint}: ${option?.label.en ?? "?"}`;
+    })
+    .join(" | ");
+}
+
+/** The full menu of options, so the model doesn't invent terms that don't exist. */
+export function describeTermOptions(config: SellerConfig): string {
+  return (config.issues ?? []).map((issue) => `${issue.label.en}: ${issue.options.map((o) => o.label.en).join(" / ")}`).join("; ");
 }
 
 /** Apply a package: her ceiling moves with her valuation, the player's costs become extras. */
@@ -77,8 +93,23 @@ export const multiIssueTrait: TraitHooks = {
     const { state, config } = tc;
     const issues = config.issues ?? [];
 
-    if (tc.terms) {
+    // Terms come from the dropdowns, and terms typed in chat override them for this turn
+    // ("termin bayar 1 bulan", "kirim 2 minggu"). The UI then syncs the dropdowns.
+    const typed = parseTermsFromText(tc.message, issues);
+    if (tc.terms || typed.length) {
       const next = sanitizeTerms(issues, tc.terms, state.terms);
+      for (const term of typed) {
+        next[term.issueId] = term.optionId;
+        const issue = issues.find((i) => i.id === term.issueId)!;
+        const option = issue.options.find((o) => o.id === term.optionId)!;
+        const exact = (option.days ?? -1) === term.days;
+        tc.notes.push(
+          `The player wrote "${term.phrase}" for ${issue.kind === "payment" ? "PAYMENT terms (termin = when you pay)" : "DELIVERY time (pengiriman = when the buttons arrive)"}. ` +
+            (exact
+              ? `That is the "${option.label.en}" option.`
+              : `The deal only has fixed options, so the game counts it as "${option.label.en}". If that differs from what they said, explain it in your own words.`),
+        );
+      }
       const changed = issues.some((i) => next[i.id] !== state.terms?.[i.id]);
       if (changed) {
         const before = herValue(config, state.terms ?? {});
@@ -97,9 +128,13 @@ export const multiIssueTrait: TraitHooks = {
       }
     }
 
+    // A package with terms she secretly values makes any price offer more compelling.
+    if (herValue(config, state.terms ?? {}) >= 600) tc.goodSignals.push("a terms package she secretly values");
+
     const bluffRe = config.multiIssue?.bluffRe;
     if (bluffRe && !state.flags.bluffCalled && bluffRe.test(tc.message)) {
       state.flags.bluffCalled = true;
+      tc.goodSignals.push("saw through her 'other vendors' bluff");
       tc.extraConcession += Math.abs(state.currentAsk) * 0.03;
       tc.notes.push(
         "The player called your bluff about the 'two other vendors' by asking for specifics. You can't really back it up (one quote was lower quality plating, the other can't deliver on time). Get a little vague, back off slightly, and move on price.",

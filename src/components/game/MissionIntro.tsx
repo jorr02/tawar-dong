@@ -1,11 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import { usePrefs } from "@/components/PrefsProvider";
 import { SellerPortrait } from "@/components/pixel/portraits";
 import { formatRupiah } from "@/lib/engine/price-parse";
 import { formatClock } from "@/lib/format";
 import type { Honorific } from "@/lib/game/types";
 import type { SellerPublic } from "@/lib/sellers/catalog";
+
+const PRESETS = ["Mas", "Mbak", "Kak"] as const;
+const MAX_NICKNAME = 16;
 
 export function MissionIntro({
   seller,
@@ -21,6 +25,9 @@ export function MissionIntro({
   starting: boolean;
 }) {
   const { t, prefs } = usePrefs();
+  const isPreset = (PRESETS as readonly string[]).includes(honorific);
+  const [custom, setCustom] = useState(!isPreset);
+  const [nickname, setNickname] = useState(isPreset ? "" : honorific);
   const item = prefs.lang === "id" ? seller.item.name : seller.item.nameEn;
   const buying = seller.side === "buy";
   const unit = seller.unit?.[prefs.lang] ?? "";
@@ -69,19 +76,57 @@ export function MissionIntro({
 
         <fieldset>
           <legend className="pixel mb-2 text-[0.5rem] text-muted">{t("callMe")}</legend>
-          <div className="flex gap-2">
-            {(["Mas", "Mbak", "Kak"] as const).map((h) => (
+          <div className="grid grid-cols-4 gap-2">
+            {PRESETS.map((h) => (
               <button
                 key={h}
                 type="button"
-                onClick={() => onHonorific(h)}
-                aria-pressed={honorific === h}
-                className={`focus-ring flex-1 border-2 py-1.5 font-bold ${honorific === h ? "border-cyan bg-cyan/15 text-cyan" : "border-muted/40 text-muted"}`}
+                onClick={() => {
+                  setCustom(false);
+                  onHonorific(h);
+                }}
+                aria-pressed={!custom && honorific === h}
+                className={`focus-ring border-2 py-1.5 font-bold ${!custom && honorific === h ? "border-cyan bg-cyan/15 text-cyan" : "border-muted/40 text-muted"}`}
               >
                 {h}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setCustom(true);
+                onHonorific(nickname.trim() || "Kak");
+              }}
+              aria-pressed={custom}
+              aria-expanded={custom}
+              className={`focus-ring border-2 py-1.5 text-sm font-bold ${custom ? "border-cyan bg-cyan/15 text-cyan" : "border-muted/40 text-muted"}`}
+            >
+              ✏️ {t("callMeOther")}
+            </button>
           </div>
+          {custom && (
+            <div className="mt-2">
+              <label htmlFor="nickname" className="sr-only">
+                {t("nicknamePlaceholder")}
+              </label>
+              <input
+                id="nickname"
+                value={nickname}
+                autoFocus
+                maxLength={MAX_NICKNAME}
+                autoComplete="off"
+                placeholder={t("nicknamePlaceholder")}
+                onChange={(e) => {
+                  // Letters, numbers, spaces and . ' - only; the server sanitizes again.
+                  const v = e.target.value.replace(/[^\p{L}\p{N} .'-]/gu, "").slice(0, MAX_NICKNAME);
+                  setNickname(v);
+                  onHonorific(v.trim() || "Kak");
+                }}
+                className="focus-ring w-full border-2 border-cyan bg-navy px-3 py-2 font-chat text-[var(--text)] placeholder:text-muted/70"
+              />
+              <p className="mt-1 text-xs text-muted">{t("nicknameHint", { n: MAX_NICKNAME })}</p>
+            </div>
+          )}
         </fieldset>
       </div>
 

@@ -14,6 +14,7 @@ export const bundleTrait: TraitHooks = {
     const b = tc.config.bundle;
     if (!b) return;
     if (tc.config.knowledgeRe?.test(tc.message)) tc.state.mood = Math.min(100, tc.state.mood + 3);
+    if (tc.state.flags.bundled) tc.goodSignals.push("took the bundle deal");
     if (tc.action !== "bundle") return;
     if (tc.state.flags.bundled) {
       tc.notes.push(`The player asked about the bundle again, but the ${b.label.en} is already in the deal.`);

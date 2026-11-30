@@ -52,6 +52,43 @@ describe("parsePrice", () => {
     expect(parsePrice("dari 350 jadi 200 ya bu", batik)).toBe(200_000);
   });
 
+  it("skips quantities and durations (the Ci Novi bug: '1 pack isi 1000pcs' read as Rp1.000)", () => {
+    const buttons = { openingPrice: 4_500 };
+    expect(
+      parsePrice(
+        "Hmmm jujur ci harga cici nya juga belum masuk, tapi melihat cici pemain besar saya mau deh turunin jadi 5.300, next saya kasi bonus 1 pack isi 1000pcs gimana",
+        buttons,
+      ),
+    ).toBe(5_300);
+    expect(parsePrice("5.800 per pcs, tapi kirim 2 minggu ya", buttons)).toBe(5_800);
+    expect(parsePrice("Rp6.000/pcs, tempo 60 hari, 10.000 pcs", buttons)).toBe(6_000);
+    expect(parsePrice("ambil 2 biji, 150 ya bu", batik)).toBe(150_000);
+    expect(parsePrice("150 ya, diskon 10% aja", batik)).toBe(150_000);
+    expect(parsePrice("kirim 2 minggu", buttons)).toBeNull();
+  });
+
+  it("word repetition like 'temen2' is not a price (the Bang Jago Rp2.000.000 bug)", () => {
+    expect(
+      parsePrice(
+        "Wahh bang, saya yakin nih masih bisa turun dikit lagi bang, soalnya saya belum bayar kost, belum gajian, janji deh nanti saya rekomen toko abang ke temen2 saya yang nyari motor second",
+        motor,
+      ),
+    ).toBeNull();
+    expect(parsePrice("kata2 abang bener, 150 aja ya bu", batik)).toBe(150_000);
+    expect(parsePrice("pelan2 aja bu", batik)).toBeNull();
+  });
+
+  it("tiny bare numbers aren't read as juta, but real offers still are", () => {
+    expect(parsePrice("saya ke sini 2 kali bang", motor)).toBeNull();
+    expect(parsePrice("2 juta aja bang", motor)).toBe(2_000_000); // explicit unit: still counts
+    expect(parsePrice("7 ya bang", motor)).toBe(7_000_000);
+    expect(parsePrice("11 deh bang", motor)).toBe(11_000_000);
+  });
+
+  it("never reads a number out of the middle of a longer one", () => {
+    expect(parsePrice("1000pcs", { openingPrice: 4_500 })).toBeNull();
+  });
+
   it("does not read honorifics as a unit", () => {
     expect(parsePrice("150 kak", batik)).toBe(150_000);
   });

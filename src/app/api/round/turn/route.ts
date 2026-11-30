@@ -94,6 +94,7 @@ export async function POST(request: Request) {
     turn: plan.turn,
     fallback: outcome.applied.usedFallback || undefined,
     callback: plan.decision.kind === "callback" || undefined,
+    interest: plan.quality !== "normal" ? plan.quality : undefined,
   };
   const transcript = [...session.transcript, player, seller];
   const state = outcome.state;
@@ -121,6 +122,8 @@ export async function POST(request: Request) {
         tactics: outcome.applied.tactics,
         usedFallback: outcome.applied.usedFallback,
         replyRejected: outcome.applied.replyRejected,
+        quality: plan.quality,
+        qualityReasons: plan.qualityReasons,
         usage: meta.usage,
         latencyMs: meta.latencyMs,
         model: meta.model,

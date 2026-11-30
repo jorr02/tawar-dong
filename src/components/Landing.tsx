@@ -53,7 +53,7 @@ export function Landing() {
         </div>
       </section>
 
-      {/* How it works: for recruiters */}
+      {/* How it works, in plain words (the technical version lives in the README). */}
       <section className="bg-navy px-4 py-14">
         <div className="mx-auto max-w-3xl">
           <h2 className="display-slant text-3xl text-cyan">{t("howItWorks")}</h2>
@@ -74,16 +74,18 @@ export function Landing() {
             ))}
           </ol>
 
-          <pre className="mt-8 overflow-x-auto border-2 border-white/10 bg-black/40 p-4 font-mono text-xs leading-relaxed text-green-200">
-{`browser ──▶ /api/round/turn ──▶ engine.planTurn()   floor, accept?, allowed range
-                                   │
-                                   ▼
-                              Claude (JSON)      reply, counter_offer, mood_delta, tactics
-                                   │
-                                   ▼
-                          engine.resolveTurn()   clamp → never below the floor
-browser ◀── public view + encrypted state token ◀──┘`}
-          </pre>
+          <div className="pixel-box mt-8 flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+            <div className="flex shrink-0 justify-center gap-2 text-4xl" aria-hidden>
+              <span>🎭</span>
+              <span className="pixel self-center text-base text-cyan">+</span>
+              <span>📋</span>
+            </div>
+            <div>
+              <p className="font-bold text-kunyit">{t("howAnalogyTitle")}</p>
+              <p className="mt-1 leading-relaxed text-[var(--text)]">{t("howAnalogy")}</p>
+            </div>
+          </div>
+          <p className="mt-6 text-center text-sm text-muted">{t("howTry")}</p>
         </div>
       </section>
     </main>

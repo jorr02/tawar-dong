@@ -19,6 +19,8 @@ export const kohAhong: SellerConfig = {
   startPatience: 12,
   maxConcessionPct: [0.03, 0.08],
   traits: ["bundle"],
+  // Koh Ahong rewards customers who know their stuff, and loves a bundle.
+  rewardsGoodOffers: true,
   priceStep: 5_000,
   floorPremium: 0.3,
   walkAwayMoodThreshold: 45,
@@ -32,6 +34,12 @@ export const kohAhong: SellerConfig = {
     floorFactor: 0.8,
     minSingleFloor: 590_000,
   },
+  goodOfferSignals: [
+    {
+      re: /\b(bluetooth|bt ?5(\.\d)?|baterai|battery|anc|noise.?cancel\w*|garansi|warranty|codec|aac|ldac|aptx|driver|mah|ipx ?\d|latency|latensi|charging case)\b/i,
+      reason: "knows the specs",
+    },
+  ],
   knowledgeRe:
     /\b(bluetooth|bt ?5(\.\d)?|baterai|battery|anc|noise.?cancel\w*|garansi|warranty|codec|aac|ldac|aptx|driver|mah|ipx ?\d|latency|latensi|low.?latency|charging case)\b/i,
 

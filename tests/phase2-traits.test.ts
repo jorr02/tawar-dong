@@ -83,6 +83,18 @@ describe("pride (Bang Jago)", () => {
     expect(out.state.currentAsk).toBe(12_500_000);
   });
 
+  it("regression: 'temen2' in a sob story is not an insulting Rp2.000.000 offer", () => {
+    const s = createRound(bangJago);
+    const { state, plan } = planTurn(s, bangJago, {
+      message:
+        "Wahh bang, saya yakin nih masih bisa turun dikit lagi bang, soalnya saya belum bayar kost, belum gajian, janji deh nanti saya rekomen toko abang ke temen2 saya yang nyari motor second",
+      action: "message",
+    });
+    expect(plan.playerOffer).toBeNull();
+    expect(state.counters.insults ?? 0).toBe(0);
+    expect(state.mood).toBe(s.mood);
+  });
+
   it("an offer at 60% or more is not an insult", () => {
     const s = createRound(bangJago);
     const { state } = planTurn(s, bangJago, { message: "", action: "offer", offer: 7_500_000 });

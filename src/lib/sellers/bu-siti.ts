@@ -19,6 +19,16 @@ export const buSiti: SellerConfig = {
   startPatience: 14,
   maxConcessionPct: [0.04, 0.12],
   traits: ["maghrib_clock"],
+  // Bu Siti rewards warmth: polite, friendly, appreciative offers move her faster.
+  rewardsGoodOffers: true,
+  goodOfferSignals: [
+    { re: /\b(tolong|makasih|terima ?kasih|permisi|maaf|mohon)\b/i, reason: "polite and respectful" },
+    {
+      re: /\b(keluarga|cucu|anak\w*|suami|sehat|laris|rejeki|rezeki|udah lama|sudah lama|kios\w*|apa kabar|pulang)\b/i,
+      reason: "warm small talk",
+    },
+    { re: /\b(bagus|cantik|adem|halus|rapi|asli|berkualitas|motif\w*|tulis)\b/i, reason: "appreciates the batik" },
+  ],
   priceStep: 5_000,
   floorPremium: 0.3,
   walkAwayMoodThreshold: 35,

@@ -14,6 +14,8 @@ export type TranscriptEntry = {
   /** Seller line that came from a fallback rather than the LLM. */
   fallback?: boolean;
   callback?: boolean;
+  /** The seller was won over by a compelling offer this turn (shown as a small tag). */
+  interest?: "strong" | "irresistible";
 };
 
 /** What the browser is allowed to know about the round. No floor, no raw mood. */
@@ -60,6 +62,8 @@ export type DevTurnInfo = {
   tactics: Tactic[];
   usedFallback: boolean;
   replyRejected: boolean;
+  quality: "normal" | "strong" | "irresistible";
+  qualityReasons: string[];
   usage: { input_tokens: number; output_tokens: number } | null;
   latencyMs: number;
   model: string;
@@ -78,6 +82,8 @@ export type Reveal = {
 
 export type StartResponse = {
   token: string;
+  /** The nickname after server-side cleaning. */
+  honorific: string;
   view: PublicView;
   transcript: TranscriptEntry[];
 };

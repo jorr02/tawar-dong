@@ -27,8 +27,17 @@ const UNIT_MULTIPLIERS: Record<string, number> = {
 };
 
 // number, then optional unit. Units must not be followed by more letters ("150 kilo" is not 150k).
+// The lookbehind/lookahead stop a match from starting or ending in the middle of a longer
+// number (e.g. reading "100" out of "1000pcs"). The lookbehind also skips digits glued to
+// the end of a word: Indonesian word repetition like "temen2", "kata2", "pelan2" is not a price.
 const NUMBER_RE =
-  /(rp\.?\s*|idr\s*)?(\d+(?:[.,]\d+)*)\s*(k|rb|ribu|rebu|ewu|jt|juta|mio|m)?(?![a-z])/gi;
+  /(?<![\d.,a-z])(rp\.?\s*|idr\s*)?(\d+(?:[.,]\d+)*)\s*(k|rb|ribu|rebu|ewu|jt|juta|mio|m)?(?![a-z\d])/gi;
+
+// Numbers that are quantities or durations, not prices: "1 pack", "1000pcs", "kirim 2 minggu",
+// "tempo 60 hari", "diskon 10%". Only applied when the number has no Rp / rb / jt.
+const QUANTITY_AFTER =
+  /^\s*(?:%|(?:pcs|pc|pieces?|pack|pak|biji|buah|lusin|kodi|units?|items?|potong|pasang|lembar|box|dus|karton|kg|gram|gr|meter|cm|mm|minggu|hari|bulan|tahun|jam|menit|detik|weeks?|days?|months?|years?|hours?|persen|percent|kali|orang|x)(?![a-z]))/;
+const QUANTITY_BEFORE = /(?:\b(?:jam|pukul|isi|qty|sebanyak|jumlah|nomor|tempo|termin|ke)\s*-?\s*)$/;
 
 function parseNumericToken(raw: string): number {
   // "150.000" / "150,000" / "1.250.000" → thousands separators
@@ -45,8 +54,16 @@ function parseNumericToken(raw: string): number {
 /** Scale a bare number (no unit) to the seller's price range. */
 export function scaleBareNumber(value: number, ctx: PriceContext): number {
   if (value >= 1000) return value;
-  // Million-range sellers (motorbikes): "10,5" or "11" means juta.
-  if (ctx.openingPrice >= 2_000_000 && value < 1000 && value <= (ctx.openingPrice / 1_000_000) * 3) {
+  // Million-range sellers (motorbikes): "10,5" or "11" means juta. A tiny bare number
+  // ("2" for a Rp12,5 juta bike) is almost never a price, so it's only read as juta when
+  // it's at least a quarter of the opening price; "2 juta" with the unit still counts.
+  const openingInMillions = ctx.openingPrice / 1_000_000;
+  if (
+    ctx.openingPrice >= 2_000_000 &&
+    value < 1000 &&
+    value <= openingInMillions * 3 &&
+    value >= openingInMillions * 0.25
+  ) {
     return Math.round(value * 1_000_000);
   }
   return Math.round(value * 1_000);
@@ -161,6 +178,10 @@ export function findPriceCandidates(text: string, ctx: PriceContext): PriceCandi
     if (before === ":" || after === ":") continue;
     const n = parseNumericToken(rawNum);
     if (!Number.isFinite(n) || n <= 0) continue;
+    if (!currency && !unit) {
+      const end = match.index + match[0].length;
+      if (QUANTITY_AFTER.test(lower.slice(end)) || QUANTITY_BEFORE.test(lower.slice(0, match.index))) continue;
+    }
     const value = unit ? Math.round(n * UNIT_MULTIPLIERS[unit.toLowerCase()]) : scaleBareNumber(n, ctx);
     candidates.push({ value, index: match.index, explicitUnit: Boolean(unit) || Boolean(currency) || n >= 1000 });
   }
