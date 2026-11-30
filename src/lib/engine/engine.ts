@@ -9,7 +9,8 @@
 //
 // Nothing the LLM returns can move the price outside the planned range or below baseFloor.
 
-import { clampCounterOffer, clampMoodDelta, clampNumber, roundUpToStep } from "./clamp";
+import { clampCounterOffer, clampMoodDelta, clampNumber } from "./clamp";
+import { aiPrefers, concede, respectLimit, roundForAi, sideOf, type Side } from "./side";
 import { findPriceCandidates, formatRupiah, parsePrice } from "./price-parse";
 import { traitsFor } from "./traits";
 import {
@@ -79,15 +80,20 @@ export function createRound(config: SellerConfig): RoundState {
 
 // ---------- Derived values ----------
 
-/** baseFloor + a premium that shrinks as mood rises, then adjusted by traits. Never below baseFloor. */
+/**
+ * The AI's limit for this turn: baseFloor plus a premium toward the opening price that
+ * shrinks as mood rises, then adjusted by traits. Never past baseFloor.
+ * (When the AI sells this is a floor; when it buys, a ceiling.)
+ */
 export function computeDynamicFloor(state: RoundState, config: SellerConfig): number {
   const ctx: TraitContext = { state, config };
+  const side = sideOf(config);
   const moodMultiplier = clampNumber(1.5 - state.mood / 100, 0.4, 1.5);
   let floor = state.baseFloor + (state.openingPrice - state.baseFloor) * config.floorPremium * moodMultiplier;
   for (const trait of traitsFor(config)) {
     if (trait.adjustFloor) floor = trait.adjustFloor(floor, ctx);
   }
-  return Math.max(state.baseFloor, roundUpToStep(Math.max(state.baseFloor, floor), config.priceStep));
+  return respectLimit(side, roundForAi(side, respectLimit(side, floor, state.baseFloor), config.priceStep), state.baseFloor);
 }
 
 /** Biggest drop the seller will make this turn, in rupiah. Grows with mood and traits. */
@@ -98,7 +104,7 @@ export function computeMaxStep(state: RoundState, config: SellerConfig): number 
   for (const trait of traitsFor(config)) {
     if (trait.adjustConcession) pct = trait.adjustConcession(pct, ctx);
   }
-  return Math.max(config.priceStep, state.currentAsk * pct);
+  return Math.max(config.priceStep, Math.abs(state.currentAsk) * pct);
 }
 
 // ---------- Prompt-injection heuristics ----------
@@ -162,12 +168,22 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
   }
 
   // Trait hooks react to the turn (insults, bundles, perks, fair points…) before the engine decides.
-  const tc: TurnContext = { ...ctx, message, action: input.action, offer, notes: [], forced: null, extraConcession: 0 };
+  const tc: TurnContext = {
+    ...ctx,
+    message,
+    action: input.action,
+    offer,
+    notes: [],
+    forced: null,
+    extraConcession: 0,
+    terms: input.terms,
+  };
   if (input.action === "bundle" && !config.traits.includes("bundle")) {
     tc.notes.push("The player asked about buying more items for a discount. You don't really do bundle deals; say so in character.");
   }
   for (const t of hooks) t.onPlayerTurn?.(tc);
 
+  const side = sideOf(config);
   const dynamicFloor = computeDynamicFloor(state, config);
   const maxStep = computeMaxStep(state, config);
   const finalReason: "maghrib" | "max_turns" | "patience" | null =
@@ -186,12 +202,17 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
     } else {
       state.flags.walkedAway = true;
       const last = state.lastPlayerOffer;
+      // Call back only if the player's last offer was within 10% of the limit.
       const callback =
-        last !== null && state.mood >= config.walkAwayMoodThreshold && last >= dynamicFloor * 0.9;
+        last !== null &&
+        state.mood >= config.walkAwayMoodThreshold &&
+        aiPrefers(side, last, concede(side, dynamicFloor, Math.abs(dynamicFloor) * 0.1));
       log(state, "walk_away", { lastOffer: last, mood: state.mood, dynamicFloor, callback });
       if (callback) {
-        const target = Math.max(last, state.currentAsk - 2 * maxStep);
-        const price = clampCounterOffer(target, [dynamicFloor, state.currentAsk], config.priceStep, state.baseFloor);
+        // A bigger-than-usual move, but never better for the player than their own last offer.
+        const target = respectLimit(side, last, concede(side, state.currentAsk, 2 * maxStep));
+        const range: [number, number] = side === "sell" ? [dynamicFloor, state.currentAsk] : [state.currentAsk, dynamicFloor];
+        const price = clampCounterOffer(target, range, config.priceStep, state.baseFloor, side);
         state.flags.callbackOffered = true;
         decision = { kind: "callback", price };
       } else {
@@ -200,24 +221,33 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
     }
   } else if (tc.forced) {
     decision = tc.forced;
-  } else if (offer !== null && offer >= state.currentAsk) {
+  } else if (offer !== null && aiPrefers(side, offer, state.currentAsk)) {
     decision = { kind: "deal", price: state.currentAsk, reason: "met_ask" };
   } else if (
     offer !== null &&
-    offer >= dynamicFloor &&
-    (state.patience <= 2 || state.mood >= 70 || eager || finalReason !== null || offer >= state.currentAsk - maxStep)
+    aiPrefers(side, offer, dynamicFloor) &&
+    (state.patience <= 2 ||
+      state.mood >= 70 ||
+      eager ||
+      finalReason !== null ||
+      aiPrefers(side, offer, concede(side, state.currentAsk, maxStep)))
   ) {
     // The engine decides acceptance, not the LLM.
     decision = { kind: "deal", price: offer, reason: finalReason ? "final_offer" : "accepted_offer" };
   } else if (finalReason !== null) {
     decision = { kind: "end", reason: finalReason };
   } else {
-    const hi = state.currentAsk;
-    // Small goodwill drop when just chatting; traits can add room (e.g. a fair point about a flaw).
-    const stepDown = (offer !== null ? maxStep : maxStep * 0.5) + tc.extraConcession;
-    let lo = Math.max(dynamicFloor, state.currentAsk - stepDown, offer ?? 0);
-    lo = Math.min(roundUpToStep(lo, config.priceStep), hi); // never raise the ask
-    decision = { kind: "counter", range: [lo, hi] };
+    // Small goodwill move when just chatting; traits can add room (e.g. a fair point about a flaw).
+    const step = (offer !== null ? maxStep : maxStep * 0.5) + tc.extraConcession;
+    // Furthest the AI may move this turn: capped by its max step, its limit and the player's offer.
+    let furthest = concede(side, state.currentAsk, step);
+    furthest = respectLimit(side, furthest, dynamicFloor);
+    if (offer !== null) furthest = respectLimit(side, furthest, offer);
+    furthest = roundForAi(side, furthest, config.priceStep);
+    // Never move the AI's price away from the player.
+    if (aiPrefers(side, furthest, state.currentAsk)) furthest = state.currentAsk;
+    const range: [number, number] = side === "sell" ? [furthest, state.currentAsk] : [state.currentAsk, furthest];
+    decision = { kind: "counter", range };
   }
 
   const plan: TurnPlan = { turn: state.turn, playerOffer: offer, dynamicFloor, maxStep, decision, injectionSuspected, notes: tc.notes };
@@ -235,21 +265,28 @@ export function planTurn(prev: RoundState, config: SellerConfig, input: TurnInpu
 // ---------- Resolution ----------
 
 /**
- * Reject replies that quote a price below what the engine allows (e.g. the model
- * says "ok Rp1 deh!" after an injection). Quoting the player's own offers back is fine.
+ * Reject replies that quote a price past what the engine allows (e.g. the model says
+ * "ok Rp1 deh!" after an injection). When the AI sells, that's any price below the
+ * allowed range; when it buys, any price above it. Quoting the player's own offers
+ * or the value of extras back is fine.
  */
-export function isReplyConsistent(reply: string, plan: TurnPlan, state: RoundState): boolean {
+export function isReplyConsistent(reply: string, plan: TurnPlan, state: RoundState, side: Side = "sell"): boolean {
   const d = plan.decision;
-  const allowedLow =
-    d.kind === "counter" ? d.range[0] : d.kind === "deal" || d.kind === "callback" ? d.price : state.currentAsk;
+  // The best price for the player that the AI may mention this turn.
+  const limit =
+    d.kind === "counter"
+      ? side === "sell" ? d.range[0] : d.range[1]
+      : d.kind === "deal" || d.kind === "callback" ? d.price : state.currentAsk;
   // Bare small numbers ("20 tahun", "jam 5") are ignored; anything written as a price ("Rp1", "100rb") counts.
   const candidates = findPriceCandidates(reply, { openingPrice: state.openingPrice }).filter(
     (c) => c.explicitUnit || c.value >= state.openingPrice * 0.05,
   );
-  // Quoting the player's own offers or the value of extras ("casing 100rb", "ongkir 25rb") is fine.
-  const okValues = [...state.playerOffers, ...state.extras.map((e) => e.value)];
+  const okValues = [...state.playerOffers, ...state.extras.map((e) => Math.abs(e.value))];
+  const tolerance = Math.abs(limit) * 0.01;
   return candidates.every(
-    (c) => c.value >= allowedLow * 0.99 || okValues.some((o) => Math.abs(o - c.value) <= o * 0.01),
+    (c) =>
+      aiPrefers(side, c.value, side === "sell" ? limit - tolerance : limit + tolerance) ||
+      okValues.some((o) => Math.abs(o - c.value) <= Math.abs(o) * 0.01),
   );
 }
 
@@ -304,7 +341,7 @@ export function resolveTurn(
   const moodDelta = clampMoodDelta(llm?.mood_delta);
   let counterOffer: number;
   if (d.kind === "counter") {
-    counterOffer = clampCounterOffer(llm?.counter_offer, d.range, config.priceStep, state.baseFloor);
+    counterOffer = clampCounterOffer(llm?.counter_offer, d.range, config.priceStep, state.baseFloor, sideOf(config));
   } else if (d.kind === "deal" || d.kind === "callback") {
     counterOffer = d.price;
   } else {
@@ -322,7 +359,7 @@ export function resolveTurn(
   // Reply text
   let reply = typeof llm?.reply === "string" ? llm.reply.trim() : "";
   let replyRejected = false;
-  if (reply && !isReplyConsistent(reply, plan, state)) {
+  if (reply && !isReplyConsistent(reply, plan, state, sideOf(config))) {
     replyRejected = true;
     log(state, "reply_rejected", { reply });
     reply = "";

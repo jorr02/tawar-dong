@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { usePrefs } from "@/components/PrefsProvider";
 import type { StringKey } from "@/lib/i18n";
 
-const TIPS: StringKey[] = ["tipsLoading1", "tipsLoading2", "tipsLoading3", "tipsLoading4", "tipsLoading5", "tipsLoading6"];
+const TIPS: StringKey[] = ["tipsLoading1", "tipsLoading2", "tipsLoading3", "tipsLoading4", "tipsLoading5", "tipsLoading6", "tipsLoading7"];
 
 /** Pixel ojek driving across the bottom with rotating tips. */
 export function LoadingScreen() {

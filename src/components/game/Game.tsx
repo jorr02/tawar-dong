@@ -53,11 +53,15 @@ export function Game({ seller }: { seller: SellerPublic }) {
   const step = seller.stepperStep;
   const [offer, setOffer] = useState(() => Math.round((seller.openingPrice * seller.stepperStartPct) / step) * step);
   const [devTurns, setDevTurns] = useState<DevTurnInfo[]>([]);
-  const [pendingEnd, setPendingEnd] = useState<{ result: RoundResult; reveal: Reveal | null } | null>(null);
-  const [final, setFinal] = useState<{ result: RoundResult; reveal: Reveal | null } | null>(null);
+  type RoundEnd = { result: RoundResult; reveal: Reveal | null; share: string | null };
+  const [pendingEnd, setPendingEnd] = useState<RoundEnd | null>(null);
+  const [final, setFinal] = useState<RoundEnd | null>(null);
   const [callbackText, setCallbackText] = useState<string | null>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
   const dm = seller.chatStyle === "dm";
+  const buying = seller.side === "buy";
+  const defaultTerms = () => Object.fromEntries((seller.issues ?? []).map((i) => [i.id, i.defaultOption]));
+  const [terms, setTerms] = useState<Record<string, string>>(defaultTerms);
 
   useEffect(() => {
     // Unlocks live in localStorage, so check after hydration.
@@ -91,6 +95,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
       setFinal(null);
       setInput("");
       setOffer(Math.round((seller.openingPrice * seller.stepperStartPct) / step) * step);
+      setTerms(defaultTerms());
       setPhase("playing");
     } catch (err) {
       setNotice(err instanceof Error ? err.message : t("error"));
@@ -115,7 +120,15 @@ export function Game({ seller }: { seller: SellerPublic }) {
       const r = await fetch("/api/round/turn", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, message, action, offer: opts.offer ?? null, dev: prefs.dev, lang: prefs.lang }),
+        body: JSON.stringify({
+          token,
+          message,
+          action,
+          offer: opts.offer ?? null,
+          terms: seller.issues ? terms : undefined,
+          dev: prefs.dev,
+          lang: prefs.lang,
+        }),
       });
       if (!r.ok) {
         const err = (await r.json().catch(() => ({ message: t("error") }))) as ApiError;
@@ -133,7 +146,8 @@ export function Game({ seller }: { seller: SellerPublic }) {
         await sleep(Math.max(0, typing - (Date.now() - started)));
       }
 
-      if (data.view.currentAsk < view.currentAsk || data.view.extras.length > view.extras.length) sfx.coin();
+      const moved = buying ? data.view.currentAsk > view.currentAsk : data.view.currentAsk < view.currentAsk;
+      if (moved || (!buying && data.view.extras.length > view.extras.length)) sfx.coin();
       if (data.view.chilies > view.chilies) sfx.sizzle();
       if (data.seller.callback) {
         sfx.callback();
@@ -146,7 +160,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
       setTranscript([...before, data.player, data.seller]);
       if (data.dev) setDevTurns((d) => [...d, data.dev!]);
       if (data.result) {
-        setPendingEnd({ result: data.result, reveal: data.reveal });
+        setPendingEnd({ result: data.result, reveal: data.reveal, share: data.share });
         if (!data.result.unranked) saveResult(seller.id, data.result.grade, data.result.badges);
       }
     } catch {
@@ -225,7 +239,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
       )}
 
       {phase === "result" && final && token && (
-        <ResultScreen seller={seller} result={final.result} reveal={final.reveal} transcript={transcript} token={token} onPlayAgain={() => setPhase("intro")} />
+        <ResultScreen seller={seller} result={final.result} reveal={final.reveal} transcript={transcript} token={token} share={final.share} onPlayAgain={() => setPhase("intro")} />
       )}
 
       {phase === "playing" && view && (
@@ -233,12 +247,12 @@ export function Game({ seller }: { seller: SellerPublic }) {
           {/* HUD */}
           <div className="pixel-box mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2">
             <div className="flex gap-3 sm:gap-4">
-              <MoneyCounter label={t("wallet")} value={view.playerBudget} />
+              <MoneyCounter label={buying ? t("minimumHud") : t("wallet")} value={view.playerBudget} />
               <div>
-                <MoneyCounter label={t("ask")} value={view.currentAsk} tone="cyan" />
-                {extrasValue > 0 && (
+                <MoneyCounter label={buying ? t("bidHud") : t("ask")} value={view.currentAsk} tone="cyan" />
+                {extrasValue !== 0 && (
                   <div className="pixel text-[0.45rem] text-[var(--neon-green)]">
-                    {t("effective")} {formatRupiah(view.effectiveAsk)}
+                    {buying ? t("dealValue") : t("effective")} {formatRupiah(view.effectiveAsk)}
                   </div>
                 )}
               </div>
@@ -281,14 +295,17 @@ export function Game({ seller }: { seller: SellerPublic }) {
                   {seller.location} · {t("patience")} {view.patience}/{view.patienceMax}
                 </div>
                 <div className="mt-1 truncate">
-                  <span aria-hidden>{seller.item.emoji}</span> {itemName} · <span className="text-muted line-through">{formatRupiah(view.openingPrice)}</span>
+                  <span aria-hidden>{seller.item.emoji}</span> {itemName} · <span className={`text-muted ${buying ? "" : "line-through"}`}>
+                    {formatRupiah(view.openingPrice)}
+                    {seller.unit?.[prefs.lang] ?? ""}
+                  </span>
                 </div>
               </div>
             </div>
           )}
 
           {/* Extras: bundle and perks */}
-          {view.extras.length > 0 && (
+          {!buying && view.extras.length > 0 && (
             <div className={`flex flex-wrap gap-1.5 ${dm ? "bg-white/95 px-3 pb-2" : "mt-2"}`} aria-label={t("perks")}>
               {view.extras.map((e) => (
                 <span key={e.id} className="pixel border-2 border-[var(--neon-green)] bg-navy/85 px-1.5 py-1 text-[0.45rem] text-[var(--neon-green)]">
@@ -343,16 +360,48 @@ export function Game({ seller }: { seller: SellerPublic }) {
 
           {/* Controls */}
           <div className="mt-3 space-y-2">
+            {seller.issues && (
+              <fieldset className="pixel-box grid grid-cols-3 gap-2 px-2 py-2" disabled={!active || sending}>
+                <legend className="pixel sr-only">{t("termsTitle")}</legend>
+                {seller.issues.map((issue) => {
+                  const chosen = issue.options.find((o) => o.id === terms[issue.id]);
+                  const cost = chosen?.yourCost ?? 0;
+                  return (
+                    <label key={issue.id} className="flex min-w-0 flex-col gap-1">
+                      <span className="pixel text-[0.45rem] text-muted">{issue.label[prefs.lang]}</span>
+                      <select
+                        value={terms[issue.id]}
+                        onChange={(e) => setTerms((tm) => ({ ...tm, [issue.id]: e.target.value }))}
+                        className="focus-ring w-full border-2 border-cyan bg-navy px-1 py-1.5 text-xs text-[var(--text)]"
+                      >
+                        {issue.options.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.label[prefs.lang]}
+                          </option>
+                        ))}
+                      </select>
+                      <span className={`text-[0.65rem] leading-tight ${cost > 0 ? "text-kunyit" : cost < 0 ? "text-[var(--neon-green)]" : "text-muted"}`}>
+                        {cost > 0
+                          ? t("yourCost", { price: formatRupiah(cost) + (seller.unit?.[prefs.lang] ?? "") })
+                          : cost < 0
+                            ? t("yourSaving", { price: formatRupiah(-cost) + (seller.unit?.[prefs.lang] ?? "") })
+                            : "—"}
+                      </span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
             <form onSubmit={submitText} className="flex gap-2">
               <label htmlFor="msg" className="sr-only">
-                {t("placeholder")}
+                {buying ? t("placeholderBuy") : t("placeholder")}
               </label>
               <input
                 id="msg"
                 value={input}
                 onChange={(e) => setInput(e.target.value.slice(0, MAX_CHARS))}
                 maxLength={MAX_CHARS}
-                placeholder={t("placeholder")}
+                placeholder={buying ? t("placeholderBuy") : t("placeholder")}
                 disabled={!active}
                 autoComplete="off"
                 className="focus-ring min-w-0 flex-1 border-2 border-cyan bg-navy/90 px-3 py-2.5 font-chat text-[var(--text)] placeholder:text-muted/70"
@@ -369,7 +418,12 @@ export function Game({ seller }: { seller: SellerPublic }) {
 
             <div className="flex flex-wrap items-stretch gap-2">
               <div className="flex items-stretch border-2 border-kunyit bg-navy/90">
-                <button type="button" onClick={() => setOffer((o) => Math.max(step, o - step))} className="focus-ring px-3 text-lg font-bold text-kunyit" aria-label="−">
+                <button
+                  type="button"
+                  onClick={() => setOffer((o) => Math.max(buying ? view.currentAsk : step, o - step))}
+                  className="focus-ring px-3 text-lg font-bold text-kunyit"
+                  aria-label="−"
+                >
                   −
                 </button>
                 <output className="pixel money-glow flex min-w-[6.5rem] items-center justify-center text-[0.6rem]" aria-live="off">
@@ -377,7 +431,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
                 </output>
                 <button
                   type="button"
-                  onClick={() => setOffer((o) => Math.min(view.currentAsk, o + step))}
+                  onClick={() => setOffer((o) => Math.min(buying ? view.openingPrice * 3 : view.currentAsk, o + step))}
                   className="focus-ring px-3 text-lg font-bold text-kunyit"
                   aria-label="+"
                 >
@@ -385,7 +439,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
                 </button>
               </div>
               <button type="button" disabled={sending || !active} onClick={() => send("offer", { message: input, offer })} className="btn-arcade bg-kunyit text-navy">
-                💸 {t("offer")}
+                💸 {buying ? t("sellOffer") : t("offer")}
               </button>
               <button
                 type="button"

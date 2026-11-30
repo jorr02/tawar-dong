@@ -73,8 +73,10 @@ describe("scoreRound", () => {
     );
   });
 
-  it("Kilat for a deal in ≤ 4 turns", () => {
-    const s = withState(createRound(buSiti), { status: "deal", finalPrice: 300_000, turn: 3, mood: 50 });
+  it("Kilat for a deal in ≤ 4 turns, but not for one that blows the budget", () => {
+    const s = withState(createRound(buSiti), { status: "deal", finalPrice: 215_000, turn: 3, mood: 50 });
     expect(scoreRound(s, buSiti).badges).toContain("kilat");
+    const boncos = withState(s, { finalPrice: 300_000 });
+    expect(scoreRound(boncos, buSiti).badges).not.toContain("kilat");
   });
 });

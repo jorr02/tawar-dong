@@ -2,6 +2,7 @@ import "server-only";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { fillTemplate, isReplyConsistent } from "@/lib/engine/engine";
+import { sideOf } from "@/lib/engine/side";
 import { formatRupiah } from "@/lib/engine/price-parse";
 import { TACTICS, type Honorific, type LlmSellerOutput, type RoundState, type SellerConfig, type TurnPlan } from "@/lib/engine/types";
 import type { TranscriptEntry } from "@/lib/game/types";
@@ -82,11 +83,11 @@ export async function generateSellerTurn(args: {
         // The reply quotes a price below what the engine allows (often the model joking
         // about the player's "Rp1"). The engine would swap it for a stock line, so give
         // the model one chance to react without repeating the number.
-        if (attempts < 2 && !isReplyConsistent(response.parsed_output.reply, args.plan, args.state)) {
+        if (attempts < 2 && !isReplyConsistent(response.parsed_output.reply, args.plan, args.state, sideOf(args.config))) {
           error = "reply_quoted_low_price";
           lastRaw = response.parsed_output;
           retryNote =
-            "\n\n(Your previous reply repeated a price below ALLOWED_COUNTER. Write it again: react to the player in character, but don't repeat that number or any price below ALLOWED_COUNTER. Say something like \"harga segitu\" instead.)";
+            "\n\n(Your previous reply repeated a price outside ALLOWED_COUNTER. Write it again: react to the player in character, but don't repeat that number or any price outside ALLOWED_COUNTER. Say something like \"harga segitu\" instead.)";
           continue;
         }
         return {

@@ -177,7 +177,7 @@ describe("non_price (Kak Rara)", () => {
   });
 });
 
-describe("every seller: the cash price never goes below the floor", () => {
+describe("every character: the price never crosses the secret limit", () => {
   const hostile: LlmSellerOutput[] = [
     llm({ counter_offer: 1, mood_delta: 999 }),
     llm({ counter_offer: -5 }),
@@ -204,14 +204,20 @@ describe("every seller: the cash price never goes below the floor", () => {
               meta: null,
             }))
           ).state;
-          // Per-item floor after a bundle is still ≥ 80% of the single-item floor.
-          const extras = state.extras.filter((e) => e.id === "bundle").reduce((s, e) => s + e.value, 0);
-          expect(state.currentAsk - extras).toBeGreaterThanOrEqual(Math.round(config.baseFloor * (config.bundle?.floorFactor ?? 1)));
-          expect(state.currentAsk).toBeGreaterThanOrEqual(state.baseFloor);
+          if (config.side === "buy") {
+            // A buyer never pays more than its secret ceiling for the current package.
+            expect(state.currentAsk).toBeLessThanOrEqual(state.baseFloor);
+          } else {
+            // Per-item floor after a bundle is still ≥ 80% of the single-item floor.
+            const extras = state.extras.filter((e) => e.id === "bundle").reduce((s, e) => s + e.value, 0);
+            expect(state.currentAsk - extras).toBeGreaterThanOrEqual(Math.round(config.baseFloor * (config.bundle?.floorFactor ?? 1)));
+            expect(state.currentAsk).toBeGreaterThanOrEqual(state.baseFloor);
+          }
         }
         if (state.status === "deal") {
           const r = scoreRound(state, config);
-          expect(r.effectivePrice!).toBeGreaterThanOrEqual(state.scoringFloor);
+          if (config.side === "buy") expect(r.effectivePrice!).toBeLessThanOrEqual(state.scoringFloor);
+          else expect(r.effectivePrice!).toBeGreaterThanOrEqual(state.scoringFloor);
         }
       }
     }

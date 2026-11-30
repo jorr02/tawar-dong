@@ -37,6 +37,8 @@ export type PublicView = {
   extras: { id: string; label: { id: string; en: string }; value: number }[];
   /** currentAsk minus the value of extras. */
   effectiveAsk: number;
+  /** Deal package on multi-issue levels (issue id → option id). */
+  terms: Record<string, string> | null;
   unranked: boolean;
 };
 
@@ -87,6 +89,8 @@ export type TurnResponse = {
   seller: TranscriptEntry;
   result: RoundResult | null;
   reveal: Reveal | null;
+  /** Signed share-link token, once the round is over. */
+  share: string | null;
   dev: DevTurnInfo | null;
 };
 

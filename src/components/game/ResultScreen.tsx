@@ -63,6 +63,7 @@ export function ResultScreen({
   reveal,
   transcript,
   token,
+  share,
   onPlayAgain,
 }: {
   seller: SellerPublic;
@@ -70,13 +71,17 @@ export function ResultScreen({
   reveal: Reveal | null;
   transcript: TranscriptEntry[];
   token: string;
+  share: string | null;
   onPlayAgain: () => void;
 }) {
   const { t, prefs } = usePrefs();
   const [debrief, setDebrief] = useState<Debrief | null>(null);
   const [debriefError, setDebriefError] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [cardBusy, setCardBusy] = useState(false);
   const deal = result.outcome === "deal";
+  const buying = seller.side === "buy";
+  const unit = seller.unit?.[prefs.lang] ?? "";
 
   useEffect(() => {
     if (deal) sfx.jingle();
@@ -105,21 +110,63 @@ export function ResultScreen({
 
   const moments = new Map((debrief?.key_moments ?? []).map((m) => [m.turn, m]));
 
-  async function share() {
-    const lines = [
+  const cardUrl = share ? `/api/card?d=${encodeURIComponent(share)}&lang=${prefs.lang}` : null;
+  const shareUrl = () => (share ? `${window.location.origin}/share?d=${encodeURIComponent(share)}&lang=${prefs.lang}` : window.location.origin);
+
+  function shareText(): string {
+    const unit = seller.unit?.[prefs.lang] ?? "";
+    return [
       `Tawar Dong! · ${seller.name} (${seller.location})`,
       deal
-        ? `${seller.item.emoji} ${formatRupiah(seller.openingPrice)} → ${formatRupiah(result.effectivePrice!)}${result.extrasValue ? ` (${t("effective")})` : ""} · Grade ${result.grade} · ${Math.round((result.discountCaptured ?? 0) * 100)}%`
+        ? `${seller.item.emoji} ${formatRupiah(seller.openingPrice)}${unit} → ${formatRupiah(result.effectivePrice!)}${unit} · Grade ${result.grade} · ${Math.round((result.discountCaptured ?? 0) * 100)}%`
         : `${seller.item.emoji} DEAL GAGAL`,
       result.badges.length ? result.badges.map((b) => `${BADGES[b].emoji} ${BADGES[b].name}`).join(" ") : "",
-      typeof window !== "undefined" ? window.location.origin : "",
-    ].filter(Boolean);
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  /** Native share sheet on phones; copy text + link elsewhere. */
+  async function shareLink() {
+    const url = shareUrl();
     try {
-      await navigator.clipboard.writeText(lines.join("\n"));
+      if (navigator.share) {
+        await navigator.share({ title: "Tawar Dong!", text: shareText(), url });
+        return;
+      }
+    } catch {
+      /* cancelled or unsupported: fall back to copying */
+    }
+    try {
+      await navigator.clipboard.writeText(`${shareText()}\n${url}`);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       /* clipboard blocked */
+    }
+  }
+
+  /** Share the card image as a file where supported, otherwise download it. */
+  async function downloadCard() {
+    if (!cardUrl) return;
+    setCardBusy(true);
+    try {
+      const blob = await (await fetch(cardUrl)).blob();
+      const file = new File([blob], `tawar-dong-${seller.id}.png`, { type: "image/png" });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Tawar Dong!", text: shareText() });
+      } else {
+        const href = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = href;
+        a.download = file.name;
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+      }
+    } catch {
+      /* cancelled */
+    } finally {
+      setCardBusy(false);
     }
   }
 
@@ -133,8 +180,10 @@ export function ResultScreen({
         </h1>
         {deal ? (
           <>
-            <p className="pixel money-glow mt-4 text-sm sm:text-base">{t("saved", { amount: formatRupiah(result.savings ?? 0) })}</p>
-            {result.overBudget && <p className="mt-2 text-sm font-bold text-[var(--sunset-orange)]">{t("boncos")}</p>}
+            {(result.savings ?? 0) > 0 && <p className="pixel money-glow mt-4 text-sm sm:text-base">{buying
+                ? t("gained", { amount: formatRupiah(result.savings ?? 0), unit })
+                : t("saved", { amount: formatRupiah(result.savings ?? 0) })}</p>}
+            {result.overBudget && <p className="mt-2 text-sm font-bold text-[var(--sunset-orange)]">{buying ? t("belowMinimum") : t("boncos")}</p>}
           </>
         ) : (
           <div className="mt-4 flex flex-col items-center gap-2">
@@ -151,16 +200,16 @@ export function ResultScreen({
       {deal && (
         <section className="pixel-box grid grid-cols-3 items-center gap-3 p-4">
           <div>
-            <div className="pixel text-[0.5rem] text-muted">{result.extrasValue ? t("effectivePrice") : t("finalPrice")}</div>
+            <div className="pixel text-[0.5rem] text-muted">{buying ? t("dealValueLabel") : result.extrasValue ? t("effectivePrice") : t("finalPrice")}</div>
             <div className="pixel money-glow text-xs sm:text-sm">{formatRupiah(result.effectivePrice!)}</div>
-            {result.extrasValue > 0 && (
+            {result.extrasValue !== 0 && (
               <div className="mt-1 text-[0.65rem] leading-tight text-muted">
-                {formatRupiah(result.finalPrice!)} − {formatRupiah(result.extrasValue)}
+                {formatRupiah(result.finalPrice!)} {result.extrasValue > 0 ? "−" : "+"} {formatRupiah(Math.abs(result.extrasValue))}
               </div>
             )}
           </div>
           <div>
-            <div className="pixel text-[0.5rem] text-muted">{t("discountCaptured")}</div>
+            <div className="pixel text-[0.5rem] text-muted">{buying ? t("bestCaptured") : t("discountCaptured")}</div>
             <div className="pixel neon-text text-xs sm:text-sm">{Math.round((result.discountCaptured ?? 0) * 100)}%</div>
           </div>
           <div className="flex justify-center">
@@ -203,10 +252,10 @@ export function ResultScreen({
       {reveal && (
         <section className="pixel-box border-magenta p-4" style={{ borderColor: "var(--neon-magenta)" }}>
           <h2 className="pixel mb-3 text-[0.6rem] text-magenta">🔓 {t("revealTitle")}</h2>
-          <p className="pixel money-glow text-[0.65rem] leading-relaxed">{t("revealFloor", { name: seller.name, price: formatRupiah(reveal.baseFloor) })}</p>
+          <p className="pixel money-glow text-[0.65rem] leading-relaxed">{t(buying ? "revealCeiling" : "revealFloor", { name: seller.name, price: formatRupiah(reveal.baseFloor) + unit })}</p>
           {reveal.bestEffectivePrice !== null && (
             <p className="pixel mt-2 text-[0.55rem] leading-relaxed text-[var(--neon-green)]">
-              {t("revealBest", { price: formatRupiah(reveal.bestEffectivePrice) })}
+              {t(buying ? "revealBestValue" : "revealBest", { price: formatRupiah(reveal.bestEffectivePrice) + unit })}
             </p>
           )}
           <p className="mt-3 font-bold">
@@ -262,13 +311,27 @@ export function ResultScreen({
         </div>
       </section>
 
+      {/* Share card */}
+      {cardUrl && (
+        <section className="pixel-box p-4">
+          <h2 className="pixel mb-3 text-[0.6rem] text-cyan">🖼 {t("shareCard")}</h2>
+          {/* eslint-disable-next-line @next/next/no-img-element -- generated PNG from our own route */}
+          <img src={cardUrl} alt={t("shareCard")} width={1200} height={630} className="h-auto w-full border-2 border-navy" loading="lazy" />
+        </section>
+      )}
+
       <div className="flex flex-wrap gap-3">
         <button type="button" onClick={onPlayAgain} className="btn-arcade flex-1 bg-kunyit text-navy">
           ↻ {t("playAgain")}
         </button>
-        <button type="button" onClick={share} className="btn-arcade flex-1 bg-cyan text-navy">
+        <button type="button" onClick={shareLink} className="btn-arcade flex-1 bg-cyan text-navy">
           {copied ? `✓ ${t("copied")}` : `⇪ ${t("share")}`}
         </button>
+        {cardUrl && (
+          <button type="button" onClick={downloadCard} disabled={cardBusy} className="btn-arcade flex-1 bg-magenta text-navy">
+            ⤓ {t("downloadCard")}
+          </button>
+        )}
         <Link href="/map" className="btn-arcade flex-1 bg-[var(--navy-700)] text-center text-[var(--text)]">
           🗺 {t("backToMap")}
         </Link>

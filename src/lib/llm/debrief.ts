@@ -2,6 +2,7 @@ import "server-only";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { formatRupiah } from "@/lib/engine/price-parse";
+import { sideOf } from "@/lib/engine/side";
 import type { RoundResult } from "@/lib/engine/scoring";
 import type { RoundState, SellerConfig, Tactic } from "@/lib/engine/types";
 import type { Debrief, DebriefResponse, TranscriptEntry } from "@/lib/game/types";
@@ -73,7 +74,12 @@ export function fallbackDebrief(args: { config: SellerConfig; state: RoundState;
   if (first && firstTurn) {
     const pct = Math.round((first / state.openingPrice) * 100);
     const insult = config.pride && first < config.pride.insultRatio * state.openingPrice;
-    const verdict = insult
+    const buying = sideOf(config) === "buy";
+    const verdict = buying
+      ? pct >= 140
+        ? id ? "Anchor tinggi yang berani: tawaran dia jadi ketarik naik." : "A bold high anchor that pulled her bid up."
+        : id ? "Anchor-nya kurang tinggi, ruang naiknya jadi sempit." : "Not much of a high anchor, so there was little room to climb."
+      : insult
       ? id
         ? "Kerendahan! Buat penjual yang gengsian, ini penghinaan, bukan anchor."
         : "Too low: for a proud seller that's an insult, not an anchor."
@@ -82,7 +88,7 @@ export function fallbackDebrief(args: { config: SellerConfig; state: RoundState;
         : id ? "Anchor-nya kurang rendah, ruang tawarnya jadi sempit." : "Not much of an anchor, so it left little room.";
     moments.push({
       turn: firstTurn,
-      tactic: insult ? "insult" : "lowball_anchor",
+      tactic: buying ? "high_anchor" : insult ? "insult" : "lowball_anchor",
       comment: id
         ? `Tawaran pertama ${formatRupiah(first)} (${pct}% dari harga buka). ${verdict}`
         : `First offer ${formatRupiah(first)} (${pct}% of the opening). ${verdict}`,
@@ -115,13 +121,20 @@ export function fallbackDebrief(args: { config: SellerConfig; state: RoundState;
   if (config.traits.includes("bundle")) concepts.push("Bundling");
   if (config.traits.includes("pride")) concepts.push(id ? "Konsesi beralasan" : "Justified concessions");
   if (config.traits.includes("non_price")) concepts.push(id ? "Negosiasi non-harga" : "Non-price negotiation");
+  if (config.traits.includes("multi_issue")) concepts.push("Logrolling", id ? "Gertakan & BATNA" : "Bluffs & BATNA");
 
+  const pctCaptured = Math.round((result.discountCaptured ?? 0) * 100);
+  const sellingToAi = sideOf(config) === "buy";
   const headline =
-    result.outcome === "deal"
-      ? id
-        ? `Deal di ${formatRupiah(result.effectivePrice!)}${result.extrasValue ? " (harga efektif)" : ""}: kamu dapat ${Math.round((result.discountCaptured ?? 0) * 100)}% dari diskon maksimal.`
-        : `Deal at ${formatRupiah(result.effectivePrice!)}${result.extrasValue ? " (effective)" : ""}: you captured ${Math.round((result.discountCaptured ?? 0) * 100)}% of the possible discount.`
-      : id ? "Nggak jadi deal kali ini." : "No deal this time.";
+    result.outcome !== "deal"
+      ? id ? "Nggak jadi deal kali ini." : "No deal this time."
+      : sellingToAi
+        ? id
+          ? `Nilai deal ${formatRupiah(result.effectivePrice!)}/pcs: ${pctCaptured}% dari nilai terbaik yang mungkin.${result.overBudget ? " Tapi itu di bawah minimum kamu: rugi." : ""}`
+          : `Deal value ${formatRupiah(result.effectivePrice!)}/pc: ${pctCaptured}% of the best possible.${result.overBudget ? " But that's below your minimum: a loss." : ""}`
+        : id
+          ? `Deal di ${formatRupiah(result.effectivePrice!)}${result.extrasValue ? " (harga efektif)" : ""}: kamu dapat ${pctCaptured}% dari diskon maksimal.`
+          : `Deal at ${formatRupiah(result.effectivePrice!)}${result.extrasValue ? " (effective)" : ""}: you captured ${pctCaptured}% of the possible discount.`;
 
   return {
     headline,

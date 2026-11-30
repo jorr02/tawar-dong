@@ -22,6 +22,7 @@ export function publicView(state: RoundState, unranked: boolean): PublicView {
     bundled: Boolean(state.flags.bundled),
     extras: state.extras.map((e) => ({ id: e.id, label: e.label, value: e.value })),
     effectiveAsk: state.currentAsk - state.extras.reduce((s, e) => s + e.value, 0),
+    terms: state.terms ?? null,
     unranked,
   };
 }

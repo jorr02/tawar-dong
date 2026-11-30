@@ -13,7 +13,7 @@
 | 2 | **Koh Ahong**, electronics, Glodok | Wireless earbuds | *Bundle Brain*: one item won't go below ~Rp600k; add the case + charger and the per-item floor drops 20% | Bundling, non-price value |
 | 3 | **Bang Jago**, used motorbike lot | 2018 scooter | *Harga Diri*: offers below 60% of his ask are insults (mood −25, patience −2, two strikes and you're out); real flaws earn legitimate concessions | When *not* to lowball; justified concessions |
 | 4 | **Kak Rara**, Instagram shop (DM UI) | Linen two-piece set | *No Nego (Katanya)*: the price barely moves, but pushing earns perks (free ongkir, gift, priority shipping, voucher) scored as an effective price | Negotiating total value, not sticker price |
-| 5 | **Ms. Clara**, procurement manager (boss) | You sell 500 tote bags | Multi-issue deal | *Phase 3* |
+| 5 | **Ci Novi**, owner of clothing brand *Rumah Novi* and its garment factory (boss) | **You sell** her 10.000 gold-plated buttons | *Multi-Issue Deal*: she negotiates price, payment terms, delivery and volume, and secretly values 60-day terms and fast delivery far more than they cost you. Her "two other vendors" line is half a bluff | Logrolling, package offers, testing a bluff, knowing your walk-away point |
 
 Levels unlock with a C grade or better on the previous one (stored in `localStorage`). For testing, open `/map?unlock=all` to unlock everything on that browser (`?unlock=none` resets).
 
@@ -64,6 +64,16 @@ Each seller is a config object plus a persona prompt. Mechanics are small hook o
 Extras carry a rupiah value, and scoring uses the **effective price** (cash price − extras) against a per-seller scoring floor, so "Rp265.000 + free ongkir + scrunchie" and "Rp225.000" are compared fairly.
 
 Each trait is about 40–60 lines. For example, Bu Siti's clock moves 6 minutes per turn from 16:30, her floor premium melts toward 18:00, her concessions double, she turns eager after 17:30, and at 18:00 she packs up.
+
+### Buyer mode (boss level)
+
+On the boss level the roles flip: the AI **buys** and the player wants a high price. The engine handles both sides with one code path: the AI's price concedes *up* instead of down, its secret limit is a *ceiling* instead of a floor, and the walk-away, clamping and reply checks all mirror automatically through a few helpers in [`src/lib/engine/side.ts`](src/lib/engine/side.ts). The same fuzz test that proves a seller never goes below its floor proves Ci Novi never pays above her ceiling.
+
+The deal is a **package**: price per button + payment terms + delivery + volume, chosen with selects next to the chat. Each option has a secret value to Ci Novi (it raises her ceiling) and a public cost to the player (it lowers their deal value). Scoring uses the **deal value** (price − your cost of the terms) against the best package possible, tuned so that price-only haggling tops out at B, trading terms reaches A, and an S needs logrolling *and* calling her bluff.
+
+### Share cards
+
+When a round ends, the server returns a signed share token (HMAC with `SESSION_SECRET`, so nobody can hand-craft an "S" card). `/api/card` renders it as a 1200×630 retro PNG with `next/og` (seller portrait drawn from the same pixel data, grade stamp, prices, badges), and `/share?d=…` uses that image as its Open Graph preview, so a shared link shows the card in WhatsApp, X or Slack. Fonts for the card live in `assets/fonts` (SIL Open Font License).
 
 ### Prompt injection is a feature
 
@@ -126,12 +136,13 @@ src/
   app/api/round/     start · turn · debrief route handlers
   components/        city map, game screen, HUD, chat (dialogue + DM styles), pixel portraits & scenes, dev panel, result + replay
 tests/               Vitest suites
+scripts/             generate-icons.mjs: favicon.ico, icon.svg and apple-icon.png from the pixel art in src/lib/brand-icon.ts (`npm run icons`)
 ```
 
 ## Roadmap
 
 - ~~**Phase 2:** Koh Ahong (bundling), Bang Jago (pride meter), Kak Rara (non-price concessions, DM UI), city-map seller select with unlocks.~~ Done.
-- **Phase 3:** Ms. Clara boss level (multi-issue deal: price, payment terms, volume, delivery), Supabase leaderboard, share card.
+- **Phase 3:** ~~Ci Novi boss level (buyer mode, multi-issue deal)~~ and ~~share cards~~ done; Supabase leaderboard next.
 - **Phase 4:** reverse mode (you're the seller), voice, seller memory for returning *langganan*.
 
 ---

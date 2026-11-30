@@ -1,4 +1,5 @@
 // Public seller info: safe to ship to the browser. No floor prices, no persona prompts.
+import type { DealIssue } from "@/lib/engine/types";
 
 export type SellerPublic = {
   id: string;
@@ -10,6 +11,13 @@ export type SellerPublic = {
   difficulty: number; // 1–5 stars
   language: "id" | "en";
   item: { name: string; nameEn: string; emoji: string };
+  /** "buy" = boss level: the AI buys from the player, so the player wants a HIGH price. */
+  side?: "sell" | "buy";
+  /** Price unit shown after prices (per piece). */
+  unit?: { id: string; en: string };
+  quantityNote?: { id: string; en: string };
+  /** Negotiable terms besides price (multi-issue levels). Player costs are public; her valuations aren't. */
+  issues?: DealIssue[];
   openingPrice: number;
   playerBudget: number;
   /** Step for the offer stepper buttons. */
@@ -123,27 +131,62 @@ export const SELLERS_PUBLIC: SellerPublic[] = [
     available: true,
   },
   {
-    id: "ms-clara",
-    name: "Ms. Clara Wijaya",
-    location: "PT Nusantara Retail · SCBD",
-    locationBanner: "SCBD — 32ND FLOOR",
+    id: "ci-novi",
+    name: "Ci Novi",
+    location: "Pabrik Rumah Novi · Cikarang",
+    locationBanner: "CIKARANG — PABRIK RUMAH NOVI",
     avatarEmoji: "👩‍💼",
     level: 5,
     difficulty: 5,
-    language: "en",
-    item: { name: "500 tote bag (kamu yang jual)", nameEn: "500 tote bags (you're selling)", emoji: "👜" },
-    openingPrice: 45_000,
-    playerBudget: 52_000,
-    stepperStep: 1_000,
-    stepperStartPct: 1.2,
+    language: "id",
+    side: "buy",
+    item: { name: "Kancing lapis emas", nameEn: "Gold-plated buttons", emoji: "🟡" },
+    unit: { id: "/pcs", en: "/pc" },
+    quantityNote: { id: "kancing kuningan lapis emas 18mm buat koleksi baru Rumah Novi", en: "18mm gold-plated brass buttons for Rumah Novi's new collection" },
+    openingPrice: 4_500,
+    playerBudget: 5_200,
+    stepperStep: 50,
+    stepperStartPct: 1.3,
     hasClock: false,
     chatStyle: "dialogue",
+    issues: [
+      {
+        id: "payment",
+        label: { id: "Pembayaran", en: "Payment" },
+        defaultOption: "cash",
+        options: [
+          { id: "cash", label: { id: "Cash", en: "Cash" }, yourCost: 0 },
+          { id: "net30", label: { id: "Tempo 30 hari", en: "30-day terms" }, yourCost: 50 },
+          { id: "net60", label: { id: "Tempo 60 hari", en: "60-day terms" }, yourCost: 110 },
+        ],
+      },
+      {
+        id: "delivery",
+        label: { id: "Pengiriman", en: "Delivery" },
+        defaultOption: "w6",
+        options: [
+          { id: "w6", label: { id: "6 minggu", en: "6 weeks" }, yourCost: 0 },
+          { id: "w4", label: { id: "4 minggu", en: "4 weeks" }, yourCost: 80 },
+          { id: "w2", label: { id: "2 minggu (lembur)", en: "2 weeks (overtime)" }, yourCost: 220 },
+        ],
+      },
+      {
+        id: "volume",
+        label: { id: "Jumlah", en: "Volume" },
+        defaultOption: "k10",
+        options: [
+          { id: "k5", label: { id: "5.000 pcs", en: "5,000 pcs" }, yourCost: 100 },
+          { id: "k10", label: { id: "10.000 pcs", en: "10,000 pcs" }, yourCost: 0 },
+          { id: "k20", label: { id: "20.000 pcs", en: "20,000 pcs" }, yourCost: -150 },
+        ],
+      },
+    ],
     teaser: {
-      id: "Boss level. Procurement manager, jago data, dan katanya ada dua vendor lain yang lebih murah…",
-      en: "Boss level. A data-driven procurement manager who says two other vendors quoted lower…",
+      id: "Boss level. Kali ini KAMU yang jualan: kancing emas buat brand baju Ci Novi. Jago hitung, dan katanya ada dua vendor lain yang lebih murah…",
+      en: "Boss level. This time YOU sell: gold buttons for Ci Novi's clothing brand. She's sharp with numbers and says two other vendors quoted lower…",
     },
-    map: { x: 82, y: 50, icon: "🏢" },
-    available: false,
+    map: { x: 82, y: 50, icon: "🏭" },
+    available: true,
   },
 ];
 

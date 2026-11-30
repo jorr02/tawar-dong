@@ -20,13 +20,15 @@ export type Session = {
 
 const DEV_FALLBACK_SECRET = "tawar-dong-local-dev-secret-do-not-use-in-prod";
 
+export function serverSecret(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET is not set");
+  return DEV_FALLBACK_SECRET;
+}
+
 function key(): Uint8Array {
-  let secret = process.env.SESSION_SECRET;
-  if (!secret) {
-    if (process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET is not set");
-    secret = DEV_FALLBACK_SECRET;
-  }
-  return new Uint8Array(createHash("sha256").update(secret).digest());
+  return new Uint8Array(createHash("sha256").update(serverSecret()).digest());
 }
 
 export async function sealSession(session: Session): Promise<string> {

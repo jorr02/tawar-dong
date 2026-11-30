@@ -7,6 +7,7 @@ import { generateSellerTurn } from "@/lib/llm/seller-turn";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { getSellerConfig } from "@/lib/sellers";
 import { openSession, sealSession } from "@/lib/session";
+import { makeShareToken } from "@/lib/share";
 
 const TURNS_PER_10_MIN = 30;
 
@@ -15,6 +16,7 @@ const Body = z.object({
   message: z.string().max(MAX_MESSAGE_CHARS).default(""),
   action: z.enum(["message", "offer", "walk_away", "accept", "bundle"]),
   offer: z.number().int().positive().max(1_000_000_000).nullable().optional(),
+  terms: z.record(z.string().max(20), z.string().max(20)).optional(),
   dev: z.boolean().optional(),
   lang: z.enum(["id", "en"]).default("id"),
 });
@@ -22,7 +24,7 @@ const Body = z.object({
 const ACTION_NOTES = {
   walk_away: "The player pretends to walk away from your stall.",
   accept: "The player accepts your current price.",
-  bundle: "The player asks about buying more than one item.",
+  bundle: "The player asks about a bundle deal.",
 } as const;
 
 export async function POST(request: Request) {
@@ -55,6 +57,7 @@ export async function POST(request: Request) {
     message,
     action: body.action,
     offer: body.offer ?? null,
+    terms: body.terms,
   });
 
   // 2. Claude writes the dialogue inside those limits.
@@ -133,6 +136,7 @@ export async function POST(request: Request) {
     seller,
     result,
     reveal: over ? buildReveal(state, config, body.lang) : null,
+    share: result ? makeShareToken(config.id, result) : null,
     dev,
   };
   return Response.json(response);

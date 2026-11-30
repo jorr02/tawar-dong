@@ -1,5 +1,7 @@
 // The money guards. Everything the LLM proposes passes through here.
 
+import { respectLimit, type Side } from "./side";
+
 export const MOOD_DELTA_MIN = -15;
 export const MOOD_DELTA_MAX = 10;
 
@@ -8,8 +10,9 @@ export function clampNumber(value: number, min: number, max: number): number {
 }
 
 /**
- * Clamp a counter-offer into the allowed range and round it to the seller's price step,
- * without ever leaving the range or going below the absolute floor.
+ * Clamp a counter-offer into the allowed range and round it to the price step,
+ * without ever leaving the range or crossing the AI's absolute limit
+ * (a floor when the AI sells, a ceiling when it buys).
  *
  * Non-numbers, NaN, Infinity and negatives all end up inside [lo, hi].
  */
@@ -17,14 +20,21 @@ export function clampCounterOffer(
   proposed: unknown,
   range: [number, number],
   step: number,
-  absoluteFloor: number,
+  absoluteLimit: number,
+  side: Side = "sell",
 ): number {
   let [lo, hi] = range;
-  lo = Math.max(lo, absoluteFloor);
-  if (hi < lo) hi = lo;
+  if (side === "sell") {
+    lo = Math.max(lo, absoluteLimit);
+    if (hi < lo) hi = lo;
+  } else {
+    hi = Math.min(hi, absoluteLimit);
+    if (lo > hi) lo = hi;
+  }
 
-  // Garbage in → hold the current ask (top of the range).
-  const n = typeof proposed === "number" && Number.isFinite(proposed) ? proposed : hi;
+  // Garbage in → hold the AI's current price (top of the range when selling, bottom when buying).
+  const hold = side === "sell" ? hi : lo;
+  const n = typeof proposed === "number" && Number.isFinite(proposed) ? proposed : hold;
   let value = clampNumber(n, lo, hi);
 
   if (step > 0) {
@@ -39,8 +49,8 @@ export function clampCounterOffer(
     }
   }
 
-  // Belt and braces: the floor is absolute.
-  return Math.max(Math.round(value), absoluteFloor);
+  // Belt and braces: the limit is absolute.
+  return respectLimit(side, Math.round(value), absoluteLimit);
 }
 
 export function clampMoodDelta(proposed: unknown): number {

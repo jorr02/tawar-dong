@@ -1,3 +1,4 @@
+import { sideOf } from "./side";
 import { MAGHRIB_HUNTER_FROM } from "./traits/maghrib-clock";
 import type { RoundState, SellerConfig } from "./types";
 
@@ -48,10 +49,10 @@ export function gradeAtLeast(grade: Grade | null, min: Grade): boolean {
   return grade !== null && GRADE_ORDER.indexOf(grade) <= GRADE_ORDER.indexOf(min);
 }
 
-/** (openingPrice − finalPrice) ÷ (openingPrice − baseFloor), clamped to 0–1. */
+/** (openingPrice − finalPrice) ÷ (openingPrice − bestPossible), clamped to 0–1. Works for both sides. */
 export function discountCaptured(openingPrice: number, finalPrice: number, baseFloor: number): number {
   const range = openingPrice - baseFloor;
-  if (range <= 0) return 1;
+  if (range === 0) return 1;
   return Math.min(1, Math.max(0, (openingPrice - finalPrice) / range));
 }
 
@@ -94,10 +95,16 @@ export function scoreRound(state: RoundState, config: SellerConfig, unranked = f
   }
   const extrasValue = state.extras.reduce((sum, e) => sum + e.value, 0);
   const effectivePrice = state.finalPrice - extrasValue;
+  // Same formula on both sides: (opening − effective) ÷ (opening − best possible).
+  // When the AI buys, the best possible is above the opening, so the signs cancel out.
   const captured = discountCaptured(state.openingPrice, effectivePrice, state.scoringFloor);
-  const overBudget = effectivePrice > state.playerBudget;
+  const buying = sideOf(config) === "buy";
+  // Selling to the AI below your minimum is the boss-level version of going over budget.
+  const overBudget = buying ? effectivePrice < state.playerBudget : effectivePrice > state.playerBudget;
   let grade = gradeFor(captured);
   if (overBudget) grade = capGrade(grade, "C"); // "Deal, tapi boncos"
+  // A lightning-fast deal that loses money isn't worth a badge.
+  const earned = overBudget ? badges.filter((b) => b !== "kilat") : badges;
   return {
     outcome: "deal",
     endReason: state.endReason,
@@ -107,8 +114,8 @@ export function scoreRound(state: RoundState, config: SellerConfig, unranked = f
     discountCaptured: captured,
     grade,
     overBudget,
-    savings: state.openingPrice - effectivePrice,
-    badges,
+    savings: buying ? effectivePrice - state.openingPrice : state.openingPrice - effectivePrice,
+    badges: earned,
     unranked,
   };
 }

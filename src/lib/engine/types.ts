@@ -1,4 +1,5 @@
 // Core types for the Tawar Dong! game engine.
+import type { Side } from "./side";
 // The engine is pure TypeScript: no I/O, no LLM, fully deterministic given its inputs.
 
 export const TACTICS = [
@@ -48,6 +49,19 @@ export type EngineEvent = {
   data: Record<string, unknown>;
 };
 
+/** One negotiable issue besides price (boss level): payment terms, delivery, volume. */
+export type DealIssue = {
+  id: string;
+  label: { id: string; en: string };
+  options: {
+    id: string;
+    label: { id: string; en: string };
+    /** What this option costs the player per unit (financing, rush overtime…). Public. */
+    yourCost: number;
+  }[];
+  defaultOption: string;
+};
+
 /** Value added to a deal on top of the cash price (a bundled accessory, free shipping…). */
 export type Extra = {
   id: string;
@@ -73,6 +87,8 @@ export type RoundState = {
   clockMinutes?: number; // minutes since midnight, for time-based traits
   flags: Record<string, boolean>;
   counters: Record<string, number>;
+  /** Current deal package for multi-issue levels: issue id → option id. */
+  terms?: Record<string, string>;
   /** Non-price value in the deal. Scored as a discount. */
   extras: Extra[];
   /** Floor used for "discount captured" (accounts for bundles and perks). */
@@ -95,6 +111,8 @@ export type SellerFallbackLines = {
 };
 
 export type SellerConfig = {
+  /** Which side the AI is on. Default "sell". The boss level's AI buys from the player. */
+  side?: Side;
   id: string;
   name: string;
   location: string;
@@ -161,6 +179,15 @@ export type SellerConfig = {
   /** Trait: non_price. Perks granted instead of price drops. */
   perks?: { id: string; label: { id: string; en: string }; value: number; re: RegExp }[];
 
+  /** Trait: multi_issue. Issues are public (catalog); her valuations are secret. */
+  issues?: DealIssue[];
+  multiIssue?: {
+    /** What each option is secretly worth to the AI, per unit: issue id → option id → rupiah. */
+    herValue: Record<string, Record<string, number>>;
+    /** Player asks for specifics about the AI's "other vendors" claim. */
+    bluffRe: RegExp;
+  };
+
   /** Extra mood for specific product knowledge (Koh Ahong). */
   knowledgeRe?: RegExp;
 };
@@ -179,6 +206,8 @@ export type TurnInput = {
   action: PlayerAction;
   /** Explicit offer from the price stepper. Takes priority over parsing the text. */
   offer?: number | null;
+  /** Proposed deal package (multi-issue levels). */
+  terms?: Record<string, string>;
 };
 
 export type Decision =
@@ -231,6 +260,8 @@ export type TurnContext = TraitContext & {
   forced: Decision | null;
   /** Extra room (rupiah) the seller may concede this turn. */
   extraConcession: number;
+  /** Proposed deal package (multi-issue levels). */
+  terms?: Record<string, string>;
 };
 
 export type TraitHooks = {
