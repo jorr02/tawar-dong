@@ -8,6 +8,7 @@ import { formatRupiah } from "@/lib/engine/price-parse";
 import { JURAGAN } from "@/lib/juragan/config";
 import { energyNow } from "@/lib/juragan/energy";
 import type { JuraganState } from "@/lib/juragan/store";
+import { Market } from "./Market";
 
 type Loaded =
   | { kind: "loading" }
@@ -77,7 +78,9 @@ export function JuraganHome() {
         )}
         {loaded.kind === "not_configured" && <p className="pixel-box p-4 text-muted">{t("juraganNotConfigured")}</p>}
         {loaded.kind === "signed_out" && <SignIn />}
-        {loaded.kind === "ready" && <Dashboard state={loaded.state} onRenamed={() => void load()} />}
+        {loaded.kind === "ready" && (
+          <Dashboard state={loaded.state} onRenamed={() => void load()} onState={(s) => setLoaded({ kind: "ready", state: s })} />
+        )}
       </div>
     </main>
   );
@@ -101,7 +104,7 @@ function SignIn() {
   );
 }
 
-function Dashboard({ state, onRenamed }: { state: JuraganState; onRenamed: () => void }) {
+function Dashboard({ state, onRenamed, onState }: { state: JuraganState; onRenamed: () => void; onState: (s: JuraganState) => void }) {
   const { t, prefs } = usePrefs();
   const now = useNow(15_000);
   const energy = energyNow(state.energyStored, new Date(state.energyUpdatedAt), now, state.maxEnergy, state.refillSeconds);
@@ -110,6 +113,7 @@ function Dashboard({ state, onRenamed }: { state: JuraganState; onRenamed: () =>
   const nextMilestone = JURAGAN.milestones.find((m) => m > state.netWorth) ?? null;
   const ends = new Date(state.season.endsAt);
   const daysLeft = Math.max(0, Math.ceil((ends.getTime() - now.getTime()) / 86_400_000));
+  const hoursToPasar = Math.max(0, Math.ceil((new Date(state.nextPasarPagi).getTime() - now.getTime()) / 3_600_000));
   const seasonName = new Intl.DateTimeFormat(prefs.lang === "id" ? "id-ID" : "en-GB", {
     month: "long",
     year: "numeric",
@@ -177,10 +181,15 @@ function Dashboard({ state, onRenamed }: { state: JuraganState; onRenamed: () =>
         )}
       </div>
 
-      <div className="pixel-box border-dashed p-4" style={{ borderStyle: "dashed" }}>
-        <p className="font-bold">🏪 {t("juraganComingTitle")}</p>
-        <p className="mt-1 text-sm text-muted">{t("juraganComingBody")}</p>
-      </div>
+      {state.goal.reachedAt && (
+        <div className="pixel-box anim-pop-flat border-[var(--neon-green)] p-4 text-center" style={{ borderColor: "var(--neon-green)" }}>
+          <p className="display-slant text-2xl text-[var(--neon-green)]">🎉 {t("goalReachedTitle")}</p>
+          <p className="mt-1 text-sm">{t("goalReachedBody")}</p>
+        </div>
+      )}
+
+      <p className="pixel text-[0.5rem] text-muted">🌅 {t("juraganNextPasar", { hours: hoursToPasar })}</p>
+      <Market state={state} energy={energy.energy} onState={onState} />
 
       <form action="/auth/signout" method="post">
         <button type="submit" className="btn-arcade bg-[var(--navy-700)] text-[var(--text)]">

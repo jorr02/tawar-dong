@@ -2,6 +2,7 @@ import "server-only";
 import { sanitizeNickname } from "@/lib/game/nickname";
 import { JURAGAN } from "./config";
 import { energyNow } from "./energy";
+import { GOAL_ITEM, ITEMS, marketDay, nextPasarPagi, quickSellValue, quote, usageKey, type ItemId, type TradeSide } from "./market";
 import { seasonFor } from "./season";
 import { adminClient, type SignedInUser } from "./supabase";
 
@@ -18,6 +19,12 @@ export type JuraganState = {
   energyUpdatedAt: string;
   nextRefillAt: string | null;
   goal: { name: { id: string; en: string }; price: number; reachedAt: string | null };
+  /** Today's market day ("YYYY-MM-DD", starts 05:00 WIB) and when the next one starts. */
+  day: string;
+  nextPasarPagi: string;
+  /** What you already used today of each place's stock or demand, keyed by usageKey(). */
+  usage: Record<string, number>;
+  inventory: { item: ItemId; qty: number; costTotal: number; value: number }[];
 };
 
 function displayName(raw: string): string {
@@ -82,7 +89,8 @@ export async function ensurePlayer(user: SignedInUser, now = new Date()): Promis
 export async function loadState(userId: string, now = new Date()): Promise<JuraganState | null> {
   const db = adminClient();
   const season = seasonFor(now);
-  const [player, state] = await Promise.all([
+  const day = marketDay(now);
+  const [player, state, inventory, today] = await Promise.all([
     db.from("juragan_players").select("display_name").eq("id", userId).maybeSingle(),
     db
       .from("juragan_player_state")
@@ -90,10 +98,33 @@ export async function loadState(userId: string, now = new Date()): Promise<Jurag
       .eq("player_id", userId)
       .eq("season_id", season.id)
       .maybeSingle(),
+    db.from("juragan_inventory").select("item, qty, cost_total").eq("player_id", userId).eq("season_id", season.id).gt("qty", 0),
+    db
+      .from("juragan_ledger")
+      .select("reason, meta")
+      .eq("player_id", userId)
+      .eq("season_id", season.id)
+      .in("reason", ["buy", "sell"])
+      .eq("meta->>day", day),
   ]);
-  if (player.error) throw player.error;
-  if (state.error) throw state.error;
+  for (const r of [player, state, inventory, today]) if (r.error) throw r.error;
   if (!player.data || !state.data) return null;
+
+  const usage: Record<string, number> = {};
+  for (const row of today.data ?? []) {
+    const meta = row.meta as { place?: string; item?: string; qty?: number };
+    if (!meta.place || !meta.item) continue;
+    const k = usageKey(meta.place, meta.item as ItemId, row.reason as TradeSide);
+    usage[k] = (usage[k] ?? 0) + Number(meta.qty ?? 0);
+  }
+
+  const items = (inventory.data ?? [])
+    .filter((r) => (r.item as string) in ITEMS)
+    .map((r) => {
+      const item = r.item as ItemId;
+      const qty = Number(r.qty);
+      return { item, qty, costTotal: Number(r.cost_total), value: qty * quickSellValue(day, item) };
+    });
 
   const cash = Number(state.data.cash);
   const updatedAt = new Date(state.data.energy_updated_at as string);
@@ -102,7 +133,7 @@ export async function loadState(userId: string, now = new Date()): Promise<Jurag
     player: { name: player.data.display_name as string },
     season: { id: season.id, endsAt: season.endsAt.toISOString() },
     cash,
-    netWorth: cash, // + inventory from step 2
+    netWorth: cash + items.reduce((sum, i) => sum + i.value, 0),
     energy: e.energy,
     maxEnergy: JURAGAN.maxEnergy,
     refillSeconds: JURAGAN.refillSeconds,
@@ -110,6 +141,63 @@ export async function loadState(userId: string, now = new Date()): Promise<Jurag
     energyUpdatedAt: updatedAt.toISOString(),
     nextRefillAt: e.nextRefillAt?.toISOString() ?? null,
     goal: { name: JURAGAN.goal.name, price: JURAGAN.goal.price, reachedAt: (state.data.goal_reached_at as string | null) ?? null },
+    day,
+    nextPasarPagi: nextPasarPagi(now).toISOString(),
+    usage,
+    inventory: items,
+  };
+}
+
+export type TradeError = "no_energy" | "no_cash" | "limit" | "no_stock" | "no_state" | "bad_input" | "not_traded_here";
+
+export type TradeResult =
+  | { ok: true; duplicate: boolean; side: TradeSide; item: ItemId; qty: number; unitPrice: number; total: number }
+  | { ok: false; error: TradeError };
+
+/**
+ * A quick trade at today's posted price. The server sets the price and limit from the market;
+ * the database function juragan_trade checks everything and applies it in one locked step.
+ */
+export async function trade(args: {
+  userId: string;
+  key: string;
+  placeId: string;
+  item: ItemId;
+  qty: number;
+  side: TradeSide;
+  now?: Date;
+}): Promise<TradeResult> {
+  const now = args.now ?? new Date();
+  const day = marketDay(now);
+  const q = quote(day, args.placeId, args.item, args.side);
+  if (!q) return { ok: false, error: "not_traded_here" };
+  const { data, error } = await adminClient().rpc("juragan_trade", {
+    p_player: args.userId,
+    p_season: seasonFor(now).id,
+    p_key: args.key,
+    p_side: args.side,
+    p_item: args.item,
+    p_qty: args.qty,
+    p_unit_price: q.unitPrice,
+    p_place: q.place.id,
+    p_day: day,
+    p_daily_limit: q.dailyLimit,
+    p_energy_cost: JURAGAN.energyCost.quickTrade,
+    p_max_energy: JURAGAN.maxEnergy,
+    p_refill_seconds: JURAGAN.refillSeconds,
+    p_goal_item: GOAL_ITEM,
+  });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as { ok: boolean; error: string | null };
+  if (!row.ok) return { ok: false, error: (row.error ?? "bad_input") as TradeError };
+  return {
+    ok: true,
+    duplicate: row.error === "duplicate",
+    side: args.side,
+    item: args.item,
+    qty: args.qty,
+    unitPrice: q.unitPrice,
+    total: q.unitPrice * args.qty,
   };
 }
 

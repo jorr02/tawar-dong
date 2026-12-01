@@ -1,0 +1,283 @@
+"use client";
+
+import { useState } from "react";
+import { usePrefs } from "@/components/PrefsProvider";
+import { SellerPortrait } from "@/components/pixel/portraits";
+import { formatRupiah } from "@/lib/engine/price-parse";
+import { JURAGAN } from "@/lib/juragan/config";
+import {
+  GOAL_ITEM,
+  ITEMS,
+  PLACES,
+  buybackPrice,
+  quickSellValue,
+  unitPrice,
+  usageKey,
+  type ItemId,
+  type Place,
+  type TradeSide,
+} from "@/lib/juragan/market";
+import type { JuraganState, TradeError, TradeResult } from "@/lib/juragan/store";
+import type { StringKey } from "@/lib/i18n";
+import { sfx } from "@/lib/sfx";
+
+type Tab = "pasar" | "pembeli" | "gudang";
+
+const ERROR_KEYS: Record<TradeError, StringKey> = {
+  no_energy: "tradeNoEnergy",
+  no_cash: "tradeNoCash",
+  limit: "tradeLimit",
+  no_stock: "tradeNoStock",
+  no_state: "error",
+  bad_input: "error",
+  not_traded_here: "error",
+};
+
+function newKey(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export function Market({ state, energy, onState }: { state: JuraganState; energy: number; onState: (s: JuraganState) => void }) {
+  const { t, prefs } = usePrefs();
+  const [tab, setTab] = useState<Tab>("pasar");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ text: string; good: boolean } | null>(null);
+  const owned = (item: ItemId) => state.inventory.find((i) => i.item === item)?.qty ?? 0;
+  const left = (place: Place, item: ItemId, side: TradeSide) => {
+    const listing = place.listings.find((l) => l.item === item)!;
+    return Math.max(0, listing.perDay - (state.usage[usageKey(place.id, item, side)] ?? 0));
+  };
+  const name = (item: ItemId) => ITEMS[item].name[prefs.lang];
+
+  async function doTrade(place: Place, item: ItemId, qty: number, side: TradeSide) {
+    setBusy(true);
+    setToast(null);
+    try {
+      const r = await fetch("/api/juragan/trade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: newKey(), place: place.id, item, qty, side }),
+      });
+      const data = (await r.json().catch(() => ({}))) as { result?: TradeResult; state?: JuraganState | null };
+      if (data.state) onState(data.state);
+      const res = data.result;
+      if (!res) {
+        setToast({ text: t("error"), good: false });
+      } else if (res.ok) {
+        sfx.coin();
+        const sign = side === "buy" ? "−" : "+";
+        setToast({
+          text: t(side === "buy" ? "tradeBought" : "tradeSold", { qty, item: name(item), total: `${sign}${formatRupiah(res.total)}` }),
+          good: true,
+        });
+      } else {
+        setToast({ text: t(ERROR_KEYS[res.error] ?? "error"), good: false });
+      }
+    } catch {
+      setToast({ text: t("error"), good: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const sellers = PLACES.filter((p) => p.kind === "seller");
+  const buyers = PLACES.filter((p) => p.kind === "buyer");
+  const noEnergy = energy < JURAGAN.energyCost.quickTrade;
+
+  return (
+    <section className="space-y-3">
+      <div className="grid grid-cols-3 gap-2" role="tablist">
+        {(
+          [
+            ["pasar", `🏪 ${t("tabMarket")}`],
+            ["pembeli", `🤝 ${t("tabBuyers")}`],
+            ["gudang", `📦 ${t("tabGudang")} (${state.inventory.reduce((s, i) => s + i.qty, 0)})`],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`pixel focus-ring border-2 px-1 py-2 text-[0.5rem] ${tab === id ? "border-kunyit bg-kunyit text-navy" : "border-muted/40 bg-navy/80 text-[var(--text)]"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {toast && (
+        <p role="status" className={`pixel-box px-3 py-2 text-sm ${toast.good ? "text-[var(--neon-green)]" : "text-kunyit"}`}>
+          {toast.good ? "✓" : "⚠"} {toast.text}
+        </p>
+      )}
+      {noEnergy && <p className="pixel-box px-3 py-2 text-sm text-kunyit">⚡ {t("tradeNoEnergy")}</p>}
+
+      {tab === "pasar" &&
+        sellers.map((place) => (
+          <PlaceCard key={place.id} place={place}>
+            {place.listings.map(({ item }) => {
+              const price = unitPrice(state.day, place, item)!;
+              const stock = left(place, item, "buy");
+              const max = Math.min(stock, Math.floor(state.cash / price), 100);
+              return (
+                <TradeRow
+                  key={item}
+                  item={item}
+                  goal={item === GOAL_ITEM}
+                  price={price}
+                  info={stock > 0 ? t("tradeStock", { n: stock }) : t("tradeSoldOut")}
+                  max={max}
+                  disabled={busy || noEnergy}
+                  action={(qty) => t("tradeBuy", { total: formatRupiah(price * qty) })}
+                  onTrade={(qty) => doTrade(place, item, qty, "buy")}
+                />
+              );
+            })}
+          </PlaceCard>
+        ))}
+
+      {tab === "pembeli" && (
+        <>
+          <p className="text-sm text-muted">{t("buyersHint")}</p>
+          {buyers.map((place) => (
+            <PlaceCard key={place.id} place={place}>
+              {place.listings.map(({ item }) => {
+                const price = unitPrice(state.day, place, item)!;
+                const demand = left(place, item, "sell");
+                const have = owned(item);
+                return (
+                  <TradeRow
+                    key={item}
+                    item={item}
+                    price={price}
+                    info={`${demand > 0 ? t("tradeWants", { n: demand }) : t("tradeWantsNone")} · ${t("tradeYouHave", { n: have })}`}
+                    max={Math.min(demand, have, 100)}
+                    disabled={busy || noEnergy}
+                    action={(qty) => t("tradeSell", { total: formatRupiah(price * qty) })}
+                    onTrade={(qty) => doTrade(place, item, qty, "sell")}
+                  />
+                );
+              })}
+            </PlaceCard>
+          ))}
+        </>
+      )}
+
+      {tab === "gudang" &&
+        (state.inventory.length === 0 ? (
+          <p className="pixel-box p-4 text-sm text-muted">{t("gudangEmpty")}</p>
+        ) : (
+          state.inventory.map(({ item, qty, costTotal }) => {
+            // Dump it back to the seller who pays the most for it today ("lempar").
+            const best = sellers
+              .filter((p) => p.listings.some((l) => l.item === item))
+              .map((p) => ({ place: p, price: buybackPrice(state.day, p, item)! }))
+              .sort((a, b) => b.price - a.price)[0];
+            const buyer = buyers
+              .filter((p) => p.listings.some((l) => l.item === item) && left(p, item, "sell") > 0)
+              .map((p) => ({ place: p, price: unitPrice(state.day, p, item)! }))
+              .sort((a, b) => b.price - a.price)[0];
+            return (
+              <div key={item} className="pixel-box space-y-2 p-3">
+                <TradeRow
+                  item={item}
+                  price={quickSellValue(state.day, item)}
+                  info={`${t("gudangQty", { n: qty })} · ${t("gudangAvg", { price: formatRupiah(Math.round(costTotal / qty)) })}`}
+                  max={best ? Math.min(qty, 100) : 0}
+                  disabled={busy || noEnergy || !best}
+                  action={(n) => t("gudangDump", { name: best?.place.name ?? "", total: formatRupiah((best?.price ?? 0) * n) })}
+                  onTrade={(n) => best && doTrade(best.place, item, n, "sell")}
+                />
+                {buyer && (
+                  <p className="text-xs text-[var(--neon-green)]">
+                    💡 {t("gudangTip", { name: buyer.place.name, price: formatRupiah(buyer.price) })}
+                  </p>
+                )}
+              </div>
+            );
+          })
+        ))}
+    </section>
+  );
+}
+
+function PlaceCard({ place, children }: { place: Place; children: React.ReactNode }) {
+  return (
+    <div className="pixel-box p-3">
+      <div className="mb-2 flex items-center gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-navy bg-[var(--navy-700)] text-2xl">
+          {place.portrait ? <SellerPortrait sellerId={place.portrait} expression="happy" size={36} /> : <span aria-hidden>{place.emoji}</span>}
+        </div>
+        <div className="min-w-0">
+          <div className="display-slant leading-tight">{place.name}</div>
+          <div className="text-xs text-muted">{place.location}</div>
+        </div>
+      </div>
+      <div className="divide-y divide-white/10">{children}</div>
+    </div>
+  );
+}
+
+function TradeRow({
+  item,
+  price,
+  info,
+  max,
+  disabled,
+  goal,
+  action,
+  onTrade,
+}: {
+  item: ItemId;
+  price: number;
+  info: string;
+  max: number;
+  disabled: boolean;
+  goal?: boolean;
+  action: (qty: number) => string;
+  onTrade: (qty: number) => void;
+}) {
+  const { t, prefs } = usePrefs();
+  const [qty, setQty] = useState(1);
+  const n = Math.max(1, Math.min(qty, Math.max(max, 1)));
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
+      <div className="min-w-0 flex-1">
+        <div className="font-bold">
+          <span aria-hidden>{ITEMS[item].emoji}</span> {ITEMS[item].name[prefs.lang]}
+          {goal && <span className="pixel ml-2 bg-[var(--neon-green)] px-1 text-[0.45rem] text-navy">🎯 {t("juraganGoal")}</span>}
+        </div>
+        <div className="text-xs text-muted">
+          <span className="pixel money-glow text-[0.55rem]">{formatRupiah(price)}</span> · {info}
+        </div>
+      </div>
+      <div className="flex items-stretch gap-2">
+        {max > 1 && (
+          <div className="flex items-stretch border-2 border-kunyit bg-navy/90">
+            <button type="button" className="focus-ring px-2 font-bold text-kunyit" onClick={() => setQty(Math.max(1, n - 1))} aria-label="−">
+              −
+            </button>
+            <span className="pixel flex min-w-[1.75rem] items-center justify-center text-[0.6rem]">{n}</span>
+            <button type="button" className="focus-ring px-2 font-bold text-kunyit" onClick={() => setQty(Math.min(max, n + 1))} aria-label="+">
+              +
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          disabled={disabled || max < 1}
+          onClick={() => onTrade(n)}
+          className="btn-arcade bg-kunyit px-2 py-2 text-[0.55rem] text-navy"
+        >
+          {action(n)} <span className="opacity-70">⚡1</span>
+        </button>
+      </div>
+    </div>
+  );
+}

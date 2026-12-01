@@ -131,10 +131,12 @@ Import the repo, set `ANTHROPIC_API_KEY` and `SESSION_SECRET` in the project's e
 
 ## Mode Juragan (beta)
 
-A second mode in progress: start with Rp100.000 and trade your way up to a motorbike, one calendar-month season at a time. The design is in the "Mode Juragan — First Playable Slice" doc. Step 1 (this commit) adds Google login, saving and energy; markets and trading come next.
+A second mode in progress: start with Rp100.000 and trade your way up to a motorbike, one calendar-month season at a time. The design is in the "Mode Juragan — First Playable Slice" doc. Step 1 added Google login, saving and energy; step 2 adds markets, quick trades and the gudang (inventory). Haggling inside Mode Juragan comes next.
 
 - **Database:** Supabase (Singapore). [`supabase/migrations/0001_juragan_foundations.sql`](supabase/migrations/0001_juragan_foundations.sql) creates the tables with Row Level Security on and no policies, so browser keys can't touch them. Only the server reads and writes, with the secret key.
 - **Money and energy** only change through one database function, `juragan_apply`, which locks the player's row, counts energy up to now, checks cash, updates both and writes a ledger line in a single transaction. Every action carries an idempotency key, so a retried request can't apply twice; the ledger always adds up to the player's cash.
+- **Markets** ([`src/lib/juragan/market.ts`](src/lib/juragan/market.ts)): four sellers and four buyers, nine items. Prices are the same for everyone and refresh daily at 05:00 WIB (pasar pagi) with up to ±10% drift; stock and buyer demand are per player per day. Buyers pay more than sellers ask, which is the reason to trade; dumping goods back to a seller ("lempar") pays 85% of the cheapest seller price, so no buy-here-sell-there loop exists (a test checks every item over 60 days).
+- **Trades** go through `juragan_trade` ([`0002_juragan_market.sql`](supabase/migrations/0002_juragan_market.sql)): the server sets the price from the market, and the function checks energy, cash, today's stock or demand and the gudang, then moves money and goods and writes the ledger in one locked step. Net worth = cash + goods valued at their buyback price.
 - **Energy** (30 max, +1 every 45 minutes) and **seasons** (calendar months in Jakarta time) are pure functions in [`src/lib/juragan`](src/lib/juragan) with unit tests; the database function uses the same formula.
 - **Login:** Google through Supabase Auth, started and finished on the server (PKCE); [`src/proxy.ts`](src/proxy.ts) keeps the session fresh on Mode Juragan routes.
 - Leave the `SUPABASE_*` variables empty and Mode Juragan simply shows as switched off; story mode doesn't need them.
