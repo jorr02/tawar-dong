@@ -58,7 +58,12 @@ export function SellerSelect() {
         </div>
       </div>
 
-      <h1 className="display-slant mt-4 text-4xl text-kunyit sm:text-5xl">{t("mapTitle")}</h1>
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
+        <h1 className="display-slant text-4xl text-kunyit sm:text-5xl">{t("mapTitle")}</h1>
+        <Link href="/juragan" className="btn-arcade bg-[var(--navy-700)] text-[var(--text)]">
+          💼 {t("juraganEntry")}
+        </Link>
+      </div>
       <p className="mt-2 text-sm text-[var(--text)]">{t("mapSub")}</p>
 
       {/* Pixel map with glowing pins */}

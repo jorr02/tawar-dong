@@ -121,13 +121,23 @@ npm run build   # production build
 | `CLAUDE_MODEL` | Defaults to `claude-haiku-5-5`. |
 | `SESSION_SECRET` | Encrypts the round token. **Required in production** (`openssl rand -base64 32`). |
 | `LLM_MOCK` | `1` forces mock mode, `0` forces the real API. |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Phase 3 leaderboard. |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | Mode Juragan (beta). Server-side only; empty = Mode Juragan off. |
 
 ### Deploying to Vercel
 
 Import the repo, set `ANTHROPIC_API_KEY` and `SESSION_SECRET` in the project's environment variables, deploy. No database needed until the Phase 3 leaderboard.
 
 ---
+
+## Mode Juragan (beta)
+
+A second mode in progress: start with Rp100.000 and trade your way up to a motorbike, one calendar-month season at a time. The design is in the "Mode Juragan — First Playable Slice" doc. Step 1 (this commit) adds Google login, saving and energy; markets and trading come next.
+
+- **Database:** Supabase (Singapore). [`supabase/migrations/0001_juragan_foundations.sql`](supabase/migrations/0001_juragan_foundations.sql) creates the tables with Row Level Security on and no policies, so browser keys can't touch them. Only the server reads and writes, with the secret key.
+- **Money and energy** only change through one database function, `juragan_apply`, which locks the player's row, counts energy up to now, checks cash, updates both and writes a ledger line in a single transaction. Every action carries an idempotency key, so a retried request can't apply twice; the ledger always adds up to the player's cash.
+- **Energy** (30 max, +1 every 45 minutes) and **seasons** (calendar months in Jakarta time) are pure functions in [`src/lib/juragan`](src/lib/juragan) with unit tests; the database function uses the same formula.
+- **Login:** Google through Supabase Auth, started and finished on the server (PKCE); [`src/proxy.ts`](src/proxy.ts) keeps the session fresh on Mode Juragan routes.
+- Leave the `SUPABASE_*` variables empty and Mode Juragan simply shows as switched off; story mode doesn't need them.
 
 ## Project layout
 

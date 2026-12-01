@@ -41,6 +41,9 @@ export function Landing() {
           >
             ▶ {t("playNow")}
           </Link>
+          <Link href="/juragan" className="btn-arcade mt-3 bg-[var(--navy-700)] px-6 py-3 text-[var(--text)]">
+            💼 {t("juraganEntry")}
+          </Link>
           <p className="pixel mt-4 text-[0.5rem] text-muted">{t("phaseNote")}</p>
         </div>
 
