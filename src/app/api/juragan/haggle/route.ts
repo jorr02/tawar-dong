@@ -78,7 +78,7 @@ export async function POST(request: Request) {
     // Same key again (refresh, double tap): that haggle was already paid for and started.
     if (paid.duplicate) return fail("used", 409, before);
 
-    const ticket: HaggleTicket = { userId: user.id, season: seasonFor(now).id, key: body.key, ...ticketBase };
+    const ticket: HaggleTicket = { userId: user.id, season: seasonFor(now).id, key: body.key, cash: before.cash, ...ticketBase };
     const honorific = sanitizeNickname(body.honorific);
     const state = createRound(config);
     const transcript = [{ role: "seller" as const, text: fillTemplate(config.greeting, { honorific }), turn: 0 }];

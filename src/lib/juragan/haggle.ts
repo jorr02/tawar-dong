@@ -7,7 +7,8 @@ import { ITEMS, buybackPrice, placeById, quote, type ItemId, type TradeSide } fr
 // from TODAY'S market price. The code still owns the money:
 //  * buying from a seller: opens at the posted price; the secret floor is a share of it, but
 //    never at or under what sellers pay back ("lempar"), so haggle-buy-then-dump can't print money.
-//  * selling to a buyer: opens a bit under the posted price; the secret ceiling sits above it.
+//  * selling to a buyer: opens AT the posted price (the quick-sell price), so haggling can only
+//    add to it; the secret ceiling sits 15–22% above it.
 // Kak Rara and Bang Jago stay stubborn (small range, no bonus for good offers).
 
 export type HaggleTicket = {
@@ -20,12 +21,14 @@ export type HaggleTicket = {
   side: TradeSide;
   qty: number;
   day: string;
+  /** Buying: the player's cash when the haggle started, to refuse offers they can't pay. */
+  cash: number;
 };
 
 type Persona = {
   /** Buying from a seller: secret floor as a share of the posted price. */
   floorShare?: number;
-  /** Selling to a buyer: opening bid and secret ceiling as shares of the posted price. */
+  /** Selling to a buyer: opening bid (1 = the posted price) and secret ceiling, as shares of it. */
   bidShare?: number;
   ceilingShare?: number;
   startMood: number;
@@ -111,8 +114,8 @@ const PERSONAS: Record<string, Persona> = {
     },
   },
   "tante-siska": {
-    bidShare: 0.88,
-    ceilingShare: 1.15,
+    bidShare: 1,
+    ceilingShare: 1.2,
     startMood: 60,
     patience: 10,
     concession: [0.03, 0.08],
@@ -123,8 +126,8 @@ const PERSONAS: Record<string, Persona> = {
     fallback: BUYER_FALLBACK,
   },
   dimas: {
-    bidShare: 0.88,
-    ceilingShare: 1.12,
+    bidShare: 1,
+    ceilingShare: 1.15,
     startMood: 55,
     patience: 9,
     concession: [0.03, 0.07],
@@ -135,8 +138,8 @@ const PERSONAS: Record<string, Persona> = {
     fallback: BUYER_FALLBACK,
   },
   "haji-romli": {
-    bidShare: 0.86,
-    ceilingShare: 1.18,
+    bidShare: 1,
+    ceilingShare: 1.22,
     startMood: 55,
     patience: 10,
     concession: [0.03, 0.07],
@@ -147,8 +150,8 @@ const PERSONAS: Record<string, Persona> = {
     fallback: BUYER_FALLBACK,
   },
   "ci-novi": {
-    bidShare: 0.88,
-    ceilingShare: 1.15,
+    bidShare: 1,
+    ceilingShare: 1.2,
     startMood: 50,
     patience: 9,
     concession: [0.03, 0.07],
@@ -186,7 +189,9 @@ export function hagglePrices(day: string, placeId: string, item: ItemId, side: T
     return { market, opening: market, limit: Math.min(limit, market), step };
   }
   if (place.kind !== "buyer" || !persona.bidShare || !persona.ceilingShare) return null;
-  return { market, opening: roundDown(market * persona.bidShare, step), limit: roundDown(market * persona.ceilingShare, step), step };
+  // Never round the opening under the posted price: haggling must never start worse than a quick sell.
+  const opening = persona.bidShare >= 1 ? market : roundDown(market * persona.bidShare, step);
+  return { market, opening, limit: Math.max(market, roundDown(market * persona.ceilingShare, step)), step };
 }
 
 /** Can this place be haggled with for this item and side? */
@@ -210,9 +215,9 @@ export function haggleConfig(t: Pick<HaggleTicket, "place" | "item" | "side" | "
   if (!persona || !place || !prices) return null;
   const item = ITEMS[t.item];
   const buying = t.side === "sell"; // the PLAYER sells, so the character buys
-  const scene = t.qty > 1
-    ? `\n\nIn this haggle the player wants to ${buying ? "sell you" : "buy"} ${t.qty} × ${item.name.id} (${item.name.en}). ALL PRICES ARE PER UNIT (per pcs).`
-    : `\n\nIn this haggle the player wants to ${buying ? "sell you" : "buy"} one ${item.name.id} (${item.name.en}).`;
+  const what = t.qty > 1 ? `${t.qty} × ${item.name.id} (${item.name.en}). ALL PRICES ARE PER UNIT (per pcs)` : `one ${item.name.id} (${item.name.en})`;
+  const scene = `\n\nIn this haggle the player wants to ${buying ? "sell you" : "buy"} ${what}.
+The quantity is FIXED at ${t.qty} for this haggle; only the price is negotiable. If the player asks for a different quantity ("ambil 2", "borong 10"), don't agree to it: say kindly that this deal is for ${t.qty} pcs and they can come back for more after. You may still let bulk talk soften you a little.`;
   const greeting = persona.greeting.replace("{item}", item.name.id.toLowerCase()).replace("{price}", formatRupiah(prices.opening));
   return {
     side: buying ? "buy" : "sell",

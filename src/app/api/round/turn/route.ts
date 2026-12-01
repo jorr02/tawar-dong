@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_MESSAGE_CHARS, planTurn, resolveTurn } from "@/lib/engine/engine";
+import { formatRupiah } from "@/lib/engine/price-parse";
 import { scoreRound } from "@/lib/engine/scoring";
 import type { DevTurnInfo, TranscriptEntry, TurnResponse } from "@/lib/game/types";
 import { buildReveal, publicView } from "@/lib/game/view";
@@ -72,6 +73,23 @@ export async function POST(request: Request) {
     offer: body.offer ?? null,
     terms: body.terms,
   });
+
+  // Juragan buying: never offer or accept more than the wallet holds for the whole quantity.
+  // Checked before the AI replies, and the turn isn't used up.
+  if (ticket && ticket.side === "buy") {
+    const d = plan.decision;
+    const committed = [plan.playerOffer, d.kind === "deal" ? d.price : null].filter((v): v is number => v !== null);
+    const tooMuch = committed.find((price) => price * ticket.qty > ticket.cash);
+    if (tooMuch !== undefined) {
+      const total = formatRupiah(tooMuch * ticket.qty);
+      const cash = formatRupiah(ticket.cash);
+      const message =
+        body.lang === "en"
+          ? `That's ${total} for ${ticket.qty} pcs, but your wallet has ${cash}. Offer lower.`
+          : `Itu ${total} buat ${ticket.qty} pcs, uangmu cuma ${cash}. Tawar lebih rendah ya.`;
+      return Response.json({ error: "no_cash", message }, { status: 409 });
+    }
+  }
 
   // 2. Claude writes the dialogue inside those limits.
   const { output, meta } = await generateSellerTurn({

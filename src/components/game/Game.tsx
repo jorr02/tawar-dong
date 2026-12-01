@@ -86,6 +86,7 @@ export function Game({ seller, juragan }: { seller: SellerPublic; juragan?: Jura
   const [final, setFinal] = useState<RoundEnd | null>(null);
   const [callbackText, setCallbackText] = useState<string | null>(null);
   const [juraganEnd, setJuraganEnd] = useState<JuraganEnd | null>(null);
+  const [juraganCash, setJuraganCash] = useState<number | null>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
   const dm = seller.chatStyle === "dm";
   const buying = seller.side === "buy";
@@ -115,6 +116,7 @@ export function Game({ seller, juragan }: { seller: SellerPublic; juragan?: Jura
         });
         const res = (await r.json().catch(() => ({ ok: false, error: "error" }))) as HaggleStartResponse;
         if (!res.ok) throw new Error(t(HAGGLE_ERRORS[res.error] ?? "error"));
+        setJuraganCash(res.state.cash);
         data = res;
       } else {
         const r = await fetch("/api/round/start", {
@@ -298,10 +300,15 @@ export function Game({ seller, juragan }: { seller: SellerPublic; juragan?: Jura
         <div className="relative z-10 mx-auto flex h-[calc(100dvh-2.75rem)] w-full max-w-2xl flex-col px-3 pb-3">
           {/* HUD */}
           <div className="pixel-box mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2">
-            <div className="flex gap-3 sm:gap-4">
+            <div className="flex gap-5 sm:gap-6">
               <MoneyCounter label={juragan ? t("marketPriceHud") : buying ? t("minimumHud") : t("wallet")} value={view.playerBudget} />
               <div>
                 <MoneyCounter label={buying ? t("bidHud") : t("ask")} value={view.currentAsk} tone="cyan" />
+                {juragan && juragan.qty > 1 && (
+                  <div className="pixel text-[0.45rem] text-muted">
+                    ×{juragan.qty} = {formatRupiah(view.currentAsk * juragan.qty)}
+                  </div>
+                )}
                 {extrasValue !== 0 && (
                   <div className="pixel text-[0.45rem] text-[var(--neon-green)]">
                     {buying ? t("dealValue") : t("effective")} {formatRupiah(view.effectiveAsk)}
@@ -309,6 +316,16 @@ export function Game({ seller, juragan }: { seller: SellerPublic; juragan?: Jura
                 )}
               </div>
             </div>
+            {juragan && juraganCash !== null && (
+              <div>
+                <MoneyCounter label={t("wallet")} value={juraganCash} />
+                {juragan.side === "buy" && (
+                  <div className="pixel text-[0.45rem] text-muted">
+                    {t("haggleMaxPerPcs", { price: formatRupiah(Math.floor(juraganCash / juragan.qty)) })}
+                  </div>
+                )}
+              </div>
+            )}
             {seller.hasClock && view.clockMinutes !== null && <MaghribSun clockMinutes={view.clockMinutes} />}
             <GalakMeter chilies={view.chilies} label={t("galak")} />
           </div>

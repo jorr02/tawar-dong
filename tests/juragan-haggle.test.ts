@@ -34,13 +34,13 @@ describe("Mode Juragan haggling prices", () => {
     }
   });
 
-  it("buyers open under the market price and can go above it", () => {
+  it("buyers open at the market price and can only go up from there", () => {
     for (const day of days(30)) {
       for (const place of PLACES.filter((p) => p.kind === "buyer")) {
         for (const { item } of place.listings) {
           const p = hagglePrices(day, place.id, item, "sell")!;
-          expect(p.opening).toBeLessThan(p.market);
-          expect(p.limit).toBeGreaterThan(p.market);
+          expect(p.opening).toBe(p.market);
+          expect(p.limit).toBeGreaterThan(p.market * 1.1);
         }
       }
     }
@@ -54,6 +54,7 @@ describe("Mode Juragan haggling prices", () => {
         expect(config).not.toBeNull();
         expect(config.side).toBe(side === "buy" ? "sell" : "buy");
         expect(config.personaPrompt).toContain("PER UNIT");
+        expect(config.personaPrompt).toContain("quantity is FIXED at 3");
         expect(config.greeting).not.toContain("{item}");
         expect(config.greeting).not.toContain("{price}");
         const state = createRound(config);
