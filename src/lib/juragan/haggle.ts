@@ -1,0 +1,249 @@
+import "server-only";
+import { formatRupiah } from "@/lib/engine/price-parse";
+import type { SellerConfig, SellerFallbackLines } from "@/lib/engine/types";
+import { ITEMS, buybackPrice, placeById, quote, type ItemId, type TradeSide } from "./market";
+
+// Mode Juragan haggling ("Tawar"): the same engine as story mode, with a character config built
+// from TODAY'S market price. The code still owns the money:
+//  * buying from a seller: opens at the posted price; the secret floor is a share of it, but
+//    never at or under what sellers pay back ("lempar"), so haggle-buy-then-dump can't print money.
+//  * selling to a buyer: opens a bit under the posted price; the secret ceiling sits above it.
+// Kak Rara and Bang Jago stay stubborn (small range, no bonus for good offers).
+
+export type HaggleTicket = {
+  userId: string;
+  season: string;
+  /** Idempotency key of the haggle (energy was paid with it; the deal settles with it). */
+  key: string;
+  place: string;
+  item: ItemId;
+  side: TradeSide;
+  qty: number;
+  day: string;
+};
+
+type Persona = {
+  /** Buying from a seller: secret floor as a share of the posted price. */
+  floorShare?: number;
+  /** Selling to a buyer: opening bid and secret ceiling as shares of the posted price. */
+  bidShare?: number;
+  ceilingShare?: number;
+  startMood: number;
+  patience: number;
+  concession: [number, number];
+  rewardsGoodOffers: boolean;
+  walkAwayMoodThreshold: number;
+  prompt: string;
+  greeting: string;
+  fallback: SellerFallbackLines;
+};
+
+const SELLER_FALLBACK: SellerFallbackLines = {
+  counter: ["{price} deh, {honorific}. Udah mepet itu.", "Hmm… {price} ya, {honorific}?", "Modal aja udah segitu, {honorific}. {price}."],
+  deal: ["Oke {honorific}, {price}, deal!", "Sip, {price}! Makasih ya {honorific}."],
+  callback: ["{honorific}! Sini dulu… ya udah {price}, terakhir!", "Eh {honorific}, jangan pergi dulu! {price} deh."],
+  letGo: ["Ya udah {honorific}, lain kali mampir lagi ya.", "Oke {honorific}, nggak papa."],
+  goodbye: ["Udah ya {honorific}, saya ada pembeli lain.", "Segitu aja ya {honorific}, saya lagi sibuk."],
+  busy: ["Bentar ya {honorific}, lagi ngelayanin yang lain…", "Tunggu sebentar {honorific}, lagi cek stok…"],
+};
+
+const BUYER_FALLBACK: SellerFallbackLines = {
+  counter: ["{price} ya, {honorific}. Segitu dulu.", "Hmm… saya bisa {price}, {honorific}.", "{price} deh, {honorific}, jangan mahal-mahal."],
+  deal: ["Oke {honorific}, {price}, saya ambil!", "Deal, {price}! Makasih ya {honorific}."],
+  callback: ["{honorific}, tunggu! Ya udah {price}, terakhir ya.", "Eh {honorific}! {price} deh, jangan dijual ke orang lain."],
+  letGo: ["Ya udah {honorific}, nggak jadi deh.", "Oke {honorific}, lain kali aja."],
+  goodbye: ["Udah ya {honorific}, saya cari di tempat lain aja.", "Segitu aja ya {honorific}."],
+  busy: ["Bentar ya {honorific}, lagi ada urusan…", "Tunggu sebentar {honorific}…"],
+};
+
+const PERSONAS: Record<string, Persona> = {
+  "bu-siti": {
+    floorShare: 0.8,
+    startMood: 60,
+    patience: 10,
+    concession: [0.04, 0.1],
+    rewardsGoodOffers: true,
+    walkAwayMoodThreshold: 35,
+    prompt: `You are Bu Siti, a warm, motherly, talkative woman in her fifties who has run a kain & batik stall in Pasar Tanah Abang for twenty years. Now you sell stock wholesale to small traders like the player (a "juragan" building a trading business). You call the player "{honorific}". You complain a little about modal and stall rent, take pride in your goods, and soften quickly for polite, friendly people who ask about your stall or family. Natural casual Jakarta Indonesian with a little Javanese flavour ("lho", "toh").`,
+    greeting: "Mari {honorific}, mau ambil {item}? Barangnya bagus-bagus lho. {price} sebiji ya.",
+    fallback: SELLER_FALLBACK,
+  },
+  "koh-ahong": {
+    floorShare: 0.82,
+    startMood: 55,
+    patience: 10,
+    concession: [0.04, 0.09],
+    rewardsGoodOffers: true,
+    walkAwayMoodThreshold: 40,
+    prompt: `You are Koh Ahong, a fast-talking Chinese-Indonesian electronics seller in Glodok. You call the player "Bos" or "{honorific}". You brag that your stock is original with official warranty ("ori, garansi resmi!") and that the shop next door sells fakes. You respect customers who know the specs and who buy in bulk or promise to come back (langganan). Quick, salesy Jakarta Indonesian.`,
+    greeting: "Bos! {item} ori, garansi resmi! Buat Bos {price} satunya.",
+    fallback: {
+      ...SELLER_FALLBACK,
+      counter: ["Waduh Bos, {price} deh, tipis banget itu.", "Ini ori Bos! {price}, nggak bisa kurang.", "Toko sebelah KW Bos. {price} ya?"],
+    },
+  },
+  "bang-jago": {
+    floorShare: 0.9,
+    startMood: 45,
+    patience: 8,
+    concession: [0.02, 0.05],
+    rewardsGoodOffers: false,
+    walkAwayMoodThreshold: 55,
+    prompt: `You are Bang Jago, a proud, macho used-motorbike and helmet dealer with a lapak motor in East Jakarta. You call the player "{honorific}" or "Bro". You are stubborn: you hate lowballs, defend your price, and only budge a little when the player is respectful and serious. Short, blunt, streetwise Jakarta Indonesian ("gue", "lo" is fine, "Bro").`,
+    greeting: "{item}? Ada, Bro. Kondisi mulus. {price}, nggak pake lama.",
+    fallback: {
+      ...SELLER_FALLBACK,
+      counter: ["{price}, Bro. Barang bagus nggak murah.", "Nggak bisa segitu. {price}, final-ish.", "Gue kasih {price}, udah paling mentok."],
+    },
+  },
+  "kak-rara": {
+    floorShare: 0.93,
+    startMood: 50,
+    patience: 8,
+    concession: [0.02, 0.04],
+    rewardsGoodOffers: false,
+    walkAwayMoodThreshold: 60,
+    prompt: `You are Kak Rara, a trendy online shop owner who sells via Instagram DM ("rara.linen"). Your bio says "HARGA PAS, NO NEGO 🙅‍♀️". You call the player "{honorific}" or "Kak". You are polite but very stubborn on price: you prefer to offer small things than cut the price, and only move a tiny bit. Casual DM-style Indonesian with "kak", "yaa", "hehe".`,
+    greeting: "Halo kak! {item} ready yaa ✨ {price}/pcs, harga pas hehe",
+    fallback: {
+      ...SELLER_FALLBACK,
+      counter: ["Maaf kak, {price} yaa, udah harga pas hehe", "{price} kak, beneran mentok 🙏", "Kak, paling bisa {price} yaa"],
+    },
+  },
+  "tante-siska": {
+    bidShare: 0.88,
+    ceilingShare: 1.15,
+    startMood: 60,
+    patience: 10,
+    concession: [0.03, 0.08],
+    rewardsGoodOffers: true,
+    walkAwayMoodThreshold: 35,
+    prompt: `You are Tante Siska, a chatty, fashionable auntie in Tebet who organises an arisan and buys clothes from traders to resell to her arisan friends. You are BUYING from the player, so you want a LOW price. You call the player "{honorific}" or "Say". You love compliments, gossip and good stories about the clothes, and pay more for things your friends will love. Chatty Jakarta Indonesian ("ih", "dong", "say").`,
+    greeting: "Ih {honorific}, bawa {item} ya? Tante ambil deh, {price} satunya ya, Say.",
+    fallback: BUYER_FALLBACK,
+  },
+  dimas: {
+    bidShare: 0.88,
+    ceilingShare: 1.12,
+    startMood: 55,
+    patience: 9,
+    concession: [0.03, 0.07],
+    rewardsGoodOffers: true,
+    walkAwayMoodThreshold: 40,
+    prompt: `You are Dimas, a university student in a Depok kos who resells gadgets to his friends and campus group chats. You are BUYING from the player, so you want a LOW price. You call the player "{honorific}" or "Bang/Kak". You are budget-minded, compare prices on marketplaces, and pay a bit more when the player knows the specs, offers a warranty, or treats you like a regular. Casual Gen-Z Jakarta Indonesian ("anjir", "wkwk", "bang").`,
+    greeting: "Bang, {item} masih ada? Gue bisa {price} per biji, gimana?",
+    fallback: BUYER_FALLBACK,
+  },
+  "haji-romli": {
+    bidShare: 0.86,
+    ceilingShare: 1.18,
+    startMood: 55,
+    patience: 10,
+    concession: [0.03, 0.07],
+    rewardsGoodOffers: true,
+    walkAwayMoodThreshold: 40,
+    prompt: `You are Haji Romli, a calm, devout older collector in Matraman who buys helmets for his workshop and his ojek driver friends. You are BUYING from the player, so you want a LOW price. You call the player "{honorific}" or "Nak". You are patient and fair, value honesty, politeness and good condition, and dislike pushy sellers. Polite, unhurried Indonesian with a few Betawi touches ("Nak", "insya Allah").`,
+    greeting: "Assalamualaikum {honorific}. Bawa {item}? Bapak ambil {price} satunya, ya Nak.",
+    fallback: BUYER_FALLBACK,
+  },
+  "ci-novi": {
+    bidShare: 0.88,
+    ceilingShare: 1.15,
+    startMood: 50,
+    patience: 9,
+    concession: [0.03, 0.07],
+    rewardsGoodOffers: true,
+    walkAwayMoodThreshold: 45,
+    prompt: `You are Ci Novi, a polished, data-driven Chinese-Indonesian businesswoman who owns "Larke Textile" in Tanah Abang with its own sewing workshop. You are BUYING from the player, so you want a LOW price per unit. You call the player "{honorific}". You think in unit costs, margins and lead times, and you respect suppliers who come prepared with numbers, steady supply and good quality. Jakarta business Indonesian mixed with English business words ("Let's be realistic soal angka ya", "margin", "supply").`,
+    greeting: "Halo {honorific}. Saya butuh {item}. Saya bisa {price} per unit. Let's be realistic soal angka ya.",
+    fallback: BUYER_FALLBACK,
+  },
+};
+
+export function priceStepFor(price: number): number {
+  if (price >= 5_000_000) return 50_000;
+  if (price >= 1_000_000) return 10_000;
+  if (price >= 100_000) return 5_000;
+  return 1_000;
+}
+
+const roundUp = (v: number, step: number) => Math.ceil(v / step) * step;
+const roundDown = (v: number, step: number) => Math.floor(v / step) * step;
+
+/** Prices for a haggle (all per unit): what the character opens with and its secret limit. */
+export function hagglePrices(day: string, placeId: string, item: ItemId, side: TradeSide): { market: number; opening: number; limit: number; step: number } | null {
+  const persona = PERSONAS[placeId];
+  const place = placeById(placeId);
+  const q = quote(day, placeId, item, side);
+  if (!persona || !place || !q) return null;
+  const market = q.unitPrice;
+  const step = priceStepFor(market);
+  if (side === "buy") {
+    if (place.kind !== "seller" || !persona.floorShare) return null;
+    // Never at or below the buyback price, so a haggled buy can't be dumped for a profit.
+    const buyback = buybackPrice(day, place, item) ?? 0;
+    const limit = Math.max(roundUp(market * persona.floorShare, step), roundUp(buyback * 1.04 + 1, step));
+    return { market, opening: market, limit: Math.min(limit, market), step };
+  }
+  if (place.kind !== "buyer" || !persona.bidShare || !persona.ceilingShare) return null;
+  return { market, opening: roundDown(market * persona.bidShare, step), limit: roundDown(market * persona.ceilingShare, step), step };
+}
+
+/** Can this place be haggled with for this item and side? */
+export function canHaggle(placeId: string, item: ItemId, side: TradeSide): boolean {
+  const place = placeById(placeId);
+  if (!place || !PERSONAS[place.id]) return false;
+  return (side === "buy" ? place.kind === "seller" : place.kind === "buyer") && place.listings.some((l) => l.item === item);
+}
+
+const GOOD_SIGNALS = [
+  { re: /\b(tolong|makasih|terima ?kasih|permisi|maaf|mohon|please|thanks?)\b/i, reason: "polite and respectful" },
+  { re: /\b(langganan|sering|rutin|repeat|tiap (minggu|hari|bulan)|borong|ambil banyak|grosir|kerja ?sama)\b/i, reason: "promises repeat business" },
+  { re: /\b(apa kabar|sehat|laris|rejeki|rezeki|keluarga|anak\w*|ramai|rame)\b/i, reason: "warm small talk" },
+];
+
+/** The engine config for one haggle. Server-only: it holds the secret limit. */
+export function haggleConfig(t: Pick<HaggleTicket, "place" | "item" | "side" | "qty" | "day">): SellerConfig | null {
+  const persona = PERSONAS[t.place];
+  const place = placeById(t.place);
+  const prices = canHaggle(t.place, t.item, t.side) ? hagglePrices(t.day, t.place, t.item, t.side) : null;
+  if (!persona || !place || !prices) return null;
+  const item = ITEMS[t.item];
+  const buying = t.side === "sell"; // the PLAYER sells, so the character buys
+  const scene = t.qty > 1
+    ? `\n\nIn this haggle the player wants to ${buying ? "sell you" : "buy"} ${t.qty} × ${item.name.id} (${item.name.en}). ALL PRICES ARE PER UNIT (per pcs).`
+    : `\n\nIn this haggle the player wants to ${buying ? "sell you" : "buy"} one ${item.name.id} (${item.name.en}).`;
+  const greeting = persona.greeting.replace("{item}", item.name.id.toLowerCase()).replace("{price}", formatRupiah(prices.opening));
+  return {
+    side: buying ? "buy" : "sell",
+    id: place.portrait ?? place.id,
+    name: place.name,
+    location: place.location,
+    avatarEmoji: place.emoji,
+    level: 0,
+    language: "id",
+    item: { name: item.name.id, emoji: item.emoji },
+    openingPrice: prices.opening,
+    playerBudget: prices.market,
+    baseFloor: prices.limit,
+    startMood: persona.startMood,
+    startPatience: persona.patience,
+    maxConcessionPct: persona.concession,
+    traits: [],
+    rewardsGoodOffers: persona.rewardsGoodOffers,
+    goodOfferSignals: persona.rewardsGoodOffers ? GOOD_SIGNALS : undefined,
+    personaPrompt: persona.prompt + scene,
+    signatureLines: [],
+    debriefLessons: [],
+    priceStep: prices.step,
+    floorPremium: 0.3,
+    walkAwayMoodThreshold: persona.walkAwayMoodThreshold,
+    rapportRefundsPatience: persona.rewardsGoodOffers,
+    maxTurns: 14,
+    greeting,
+    fallbackLines: persona.fallback,
+    reveal: { emoji: "💼", trait: { id: "Juragan", en: "Juragan" }, text: { id: "", en: "" } },
+    debriefTip: { id: "", en: "" },
+  };
+}
+

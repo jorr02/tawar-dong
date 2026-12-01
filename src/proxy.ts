@@ -1,12 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-// Keeps the Supabase login session fresh on Mode Juragan pages and API calls.
+// Keeps the Supabase login session fresh on every page and account/juragan API call.
+// Guests (no Supabase cookie) skip it, so story mode without an account costs nothing extra.
 // (Next.js 16 calls this file "proxy"; it used to be "middleware".)
 export async function proxy(request: NextRequest) {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) return NextResponse.next();
+  if (!request.cookies.getAll().some((c) => c.name.startsWith("sb-"))) return NextResponse.next();
 
   let response = NextResponse.next({ request });
   const supabase = createServerClient(url, key, {
@@ -25,5 +27,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/juragan/:path*", "/api/juragan/:path*"],
+  // Pages and the account/juragan APIs; not static files, images, the share card or round turns.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|api/round|api/card|auth/callback).*)"],
 };

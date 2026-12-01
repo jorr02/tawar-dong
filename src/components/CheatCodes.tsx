@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePrefs } from "@/components/PrefsProvider";
-import { setUnlockAll } from "@/lib/game/badges";
+import { useAccount } from "@/components/AccountProvider";
 import {
   CHEAT_UNLOCKED_EVENT,
   cheatFromInput,
@@ -28,6 +28,7 @@ function isTyping(target: EventTarget | null): boolean {
  */
 export function CheatCodes() {
   const { t } = usePrefs();
+  const { unlockEverything } = useAccount();
   const buffer = useRef("");
   const [toast, setToast] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(false);
@@ -37,14 +38,14 @@ export function CheatCodes() {
   const activate = useCallback(
     (id: CheatId) => {
       if (id === "unlock_all") {
-        setUnlockAll(true);
+        unlockEverything();
         window.dispatchEvent(new Event(CHEAT_UNLOCKED_EVENT));
         sfx.jingle();
         setToast(t("cheatUnlockAll"));
         window.setTimeout(() => setToast(null), 2800);
       }
     },
-    [t],
+    [t, unlockEverything],
   );
 
   useEffect(() => {

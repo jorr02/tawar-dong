@@ -1,6 +1,7 @@
 // Shapes shared by the route handlers and the browser.
 import type { Grade, RoundResult } from "@/lib/engine/scoring";
 import type { Decision, Honorific, PlayerAction, Tactic } from "@/lib/engine/types";
+import type { JuraganState, TradeResult } from "@/lib/juragan/store";
 
 export type { Grade, Honorific, PlayerAction, RoundResult, Tactic };
 
@@ -98,6 +99,8 @@ export type TurnResponse = {
   /** Signed share-link token, once the round is over. */
   share: string | null;
   dev: DevTurnInfo | null;
+  /** Mode Juragan haggle, once it's over: how the deal settled (null trade = no deal) and the new state. */
+  juragan?: { trade: TradeResult | null; state: JuraganState | null };
 };
 
 export type Debrief = {

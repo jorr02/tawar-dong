@@ -5,6 +5,9 @@ import type { DevTurnInfo, TranscriptEntry, TurnResponse } from "@/lib/game/type
 import { buildReveal, publicView } from "@/lib/game/view";
 import { generateSellerTurn } from "@/lib/llm/seller-turn";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { haggleConfig } from "@/lib/juragan/haggle";
+import { loadState, trade } from "@/lib/juragan/store";
+import { currentUser, juraganConfigured } from "@/lib/juragan/supabase";
 import { getSellerConfig } from "@/lib/sellers";
 import { openSession, sealSession } from "@/lib/session";
 import { makeShareToken } from "@/lib/share";
@@ -44,13 +47,23 @@ export async function POST(request: Request) {
   if (!session) return Response.json({ error: "bad_session", message: "Sesi habis. Mulai lagi ya." }, { status: 400 });
   if (session.state.status !== "active") return Response.json({ error: "round_over", message: "Ronde sudah selesai." }, { status: 409 });
 
-  const config = getSellerConfig(session.state.sellerId);
+  // Mode Juragan haggles carry their ticket in the sealed token; only its owner can play it.
+  const ticket = session.juragan;
+  if (ticket) {
+    const user = juraganConfigured() ? await currentUser() : null;
+    if (!user || user.id !== ticket.userId) {
+      return Response.json({ error: "bad_session", message: "Masuk dulu ya." }, { status: 403 });
+    }
+  }
+  const config = ticket ? haggleConfig(ticket) : getSellerConfig(session.state.sellerId);
   if (!config) return Response.json({ error: "not_found", message: "Seller not found" }, { status: 404 });
 
   const message = body.message.trim();
   if (body.action === "message" && !message) return Response.json({ error: "bad_request", message: "Pesan kosong." }, { status: 400 });
 
-  const devPeek = session.devPeek || Boolean(body.dev);
+  // No "Under the hood" peeking in Mode Juragan: it would show the secret limit with real money on it.
+  const showDev = Boolean(body.dev) && !ticket;
+  const devPeek = session.devPeek || showDev;
 
   // 1. Engine decides what the seller may do.
   const { state: planned, plan } = planTurn(session.state, config, {
@@ -103,7 +116,31 @@ export async function POST(request: Request) {
 
   const token = await sealSession({ ...session, state, transcript, devPeek });
 
-  const dev: DevTurnInfo | null = body.dev
+  // A Juragan deal moves the money and goods now, at the agreed price (energy was paid at the start).
+  let juragan: TurnResponse["juragan"];
+  if (ticket && over) {
+    let settled = null;
+    if (state.status === "deal" && state.finalPrice !== null) {
+      try {
+        settled = await trade({
+          userId: ticket.userId,
+          key: `haggle-deal:${ticket.key}`,
+          placeId: ticket.place,
+          item: ticket.item,
+          qty: ticket.qty,
+          side: ticket.side,
+          haggled: { unitPrice: state.finalPrice, day: ticket.day },
+        });
+      } catch (err) {
+        console.error("haggle settle failed:", err instanceof Error ? err.message : err);
+        settled = { ok: false as const, error: "no_state" as const };
+      }
+    }
+    const fresh = await loadState(ticket.userId).catch(() => null);
+    juragan = { trade: settled, state: fresh };
+  }
+
+  const dev: DevTurnInfo | null = showDev
     ? {
         turn: plan.turn,
         decision: plan.decision,
@@ -138,9 +175,10 @@ export async function POST(request: Request) {
     player,
     seller,
     result,
-    reveal: over ? buildReveal(state, config, body.lang) : null,
-    share: result ? makeShareToken(config.id, result) : null,
+    reveal: over && !ticket ? buildReveal(state, config, body.lang) : null,
+    share: result && !ticket ? makeShareToken(config.id, result) : null,
     dev,
+    juragan,
   };
   return Response.json(response);
 }

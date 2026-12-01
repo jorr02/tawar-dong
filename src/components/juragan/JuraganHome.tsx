@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { AccountButton } from "@/components/AccountButton";
 import { Toggle } from "@/components/hud/Hud";
 import { usePrefs } from "@/components/PrefsProvider";
 import { formatRupiah } from "@/lib/engine/price-parse";
@@ -57,7 +58,10 @@ export function JuraganHome() {
         <Link href="/map" className="pixel focus-ring text-[0.6rem] text-muted hover:text-cyan">
           ◀ {t("backToMap")}
         </Link>
-        <Toggle on={false} onClick={() => setPref("lang", prefs.lang === "id" ? "en" : "id")} label={t("lang")} icon="🌐" />
+        <div className="flex gap-1.5">
+          <AccountButton />
+          <Toggle on={false} onClick={() => setPref("lang", prefs.lang === "id" ? "en" : "id")} label={t("lang")} icon="🌐" />
+        </div>
       </div>
 
       <h1 className="display-slant mt-4 text-4xl text-kunyit sm:text-5xl">MODE JURAGAN</h1>
@@ -96,7 +100,7 @@ function SignIn() {
         <li>🛵 {t("juraganPitch3")}</li>
       </ul>
       {/* A plain link: the server starts the Google sign-in and redirects. */}
-      <a href="/auth/login" className="btn-arcade inline-flex items-center gap-2 bg-[var(--text)] text-navy">
+      <a href="/auth/login?next=%2Fjuragan" className="btn-arcade inline-flex items-center gap-2 bg-[var(--text)] text-navy">
         <span aria-hidden className="font-chat text-base font-bold">G</span> {t("juraganSignIn")}
       </a>
       <p className="text-xs text-muted">{t("juraganPrivacy")}</p>
@@ -192,6 +196,7 @@ function Dashboard({ state, onRenamed, onState }: { state: JuraganState; onRenam
       <Market state={state} energy={energy.energy} onState={onState} />
 
       <form action="/auth/signout" method="post">
+        <input type="hidden" name="next" value="/juragan" />
         <button type="submit" className="btn-arcade bg-[var(--navy-700)] text-[var(--text)]">
           ⎋ {t("juraganSignOut")}
         </button>

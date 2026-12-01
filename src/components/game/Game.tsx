@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DmBubble, PlayerLine, SellerLine, TypingIndicator } from "@/components/chat/Chat";
 import { GalakMeter, MaghribSun, MoneyCounter, PatienceBar, Toggle } from "@/components/hud/Hud";
+import { useAccount } from "@/components/AccountProvider";
 import { usePrefs } from "@/components/PrefsProvider";
 import { SellerPortrait } from "@/components/pixel/portraits";
 import { SellerScene } from "@/components/pixel/scenes";
 import { isUnlocked } from "@/components/SellerSelect";
 import { formatRupiah } from "@/lib/engine/price-parse";
-import { loadProgress, readUnlockAll, saveResult } from "@/lib/game/badges";
 import type {
   ApiError,
   DevTurnInfo,
@@ -22,8 +22,12 @@ import type {
   TranscriptEntry,
   TurnResponse,
 } from "@/lib/game/types";
+import type { HaggleStartResponse } from "@/app/api/juragan/haggle/route";
+import type { JuraganState, TradeResult } from "@/lib/juragan/store";
+import type { ItemId, TradeSide } from "@/lib/juragan/market";
+import type { StringKey } from "@/lib/i18n";
 import type { SellerPublic } from "@/lib/sellers/catalog";
-import { CHEAT_UNLOCKED_EVENT } from "@/lib/cheats";
+import { HaggleIntro, HaggleResult } from "@/components/juragan/HaggleScreens";
 import { sfx } from "@/lib/sfx";
 import { CallbackFx } from "./CallbackFx";
 import { DevPanel } from "./DevPanel";
@@ -36,11 +40,34 @@ const MIN_LOADING_MS = 1200;
 
 type Phase = "intro" | "playing" | "result";
 
+const HAGGLE_ERRORS: Record<string, StringKey> = {
+  no_energy: "tradeNoEnergy",
+  no_cash: "tradeNoCash",
+  limit: "tradeLimit",
+  no_stock: "tradeNoStock",
+  used: "haggleUsed",
+  signed_out: "haggleSignedOut",
+  not_traded_here: "error",
+  error: "error",
+};
+
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
-export function Game({ seller }: { seller: SellerPublic }) {
+/** A Mode Juragan haggle: same chat, but it starts by paying energy and a deal moves real (game) money. */
+export type JuraganHaggle = { place: string; item: ItemId; side: TradeSide; qty: number; marketPrice: number };
+type JuraganEnd = { trade: TradeResult | null; state: JuraganState | null; finalPrice: number | null };
+
+function newKey(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export function Game({ seller, juragan }: { seller: SellerPublic; juragan?: JuraganHaggle }) {
   const { prefs, setPref, t } = usePrefs();
-  const [locked, setLocked] = useState(false);
+  const account = useAccount();
   const [phase, setPhase] = useState<Phase>("intro");
   const [honorific, setHonorific] = useState<Honorific>("Kak");
   const [token, setToken] = useState<string | null>(null);
@@ -58,20 +85,16 @@ export function Game({ seller }: { seller: SellerPublic }) {
   const [pendingEnd, setPendingEnd] = useState<RoundEnd | null>(null);
   const [final, setFinal] = useState<RoundEnd | null>(null);
   const [callbackText, setCallbackText] = useState<string | null>(null);
+  const [juraganEnd, setJuraganEnd] = useState<JuraganEnd | null>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
   const dm = seller.chatStyle === "dm";
   const buying = seller.side === "buy";
   const defaultTerms = () => Object.fromEntries((seller.issues ?? []).map((i) => [i.id, i.defaultOption]));
   const [terms, setTerms] = useState<Record<string, string>>(defaultTerms);
 
-  useEffect(() => {
-    // Unlocks live in localStorage, so check after hydration.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLocked(!isUnlocked(seller, loadProgress(), readUnlockAll()));
-    const onCheat = () => setLocked(false);
-    window.addEventListener(CHEAT_UNLOCKED_EVENT, onCheat);
-    return () => window.removeEventListener(CHEAT_UNLOCKED_EVENT, onCheat);
-  }, [seller]);
+  // Unlocks come from this browser and the account; wait until both are known.
+  const locked = !juragan && account.status !== "loading" && !isUnlocked(seller, account.progress, account.unlockAll);
+  const backHref = juragan ? "/juragan" : "/map";
 
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -82,13 +105,26 @@ export function Game({ seller }: { seller: SellerPublic }) {
     setNotice(null);
     const started = Date.now();
     try {
-      const r = await fetch("/api/round/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sellerId: seller.id, honorific }),
-      });
-      if (!r.ok) throw new Error(((await r.json()) as ApiError).message);
-      const data = (await r.json()) as StartResponse;
+      let data: StartResponse;
+      if (juragan) {
+        // Pays ⚡3 up front. A fresh key per start, so a retry after an error is a new haggle.
+        const r = await fetch("/api/juragan/haggle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: newKey(), place: juragan.place, item: juragan.item, qty: juragan.qty, side: juragan.side, honorific }),
+        });
+        const res = (await r.json().catch(() => ({ ok: false, error: "error" }))) as HaggleStartResponse;
+        if (!res.ok) throw new Error(t(HAGGLE_ERRORS[res.error] ?? "error"));
+        data = res;
+      } else {
+        const r = await fetch("/api/round/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sellerId: seller.id, honorific }),
+        });
+        if (!r.ok) throw new Error(((await r.json()) as ApiError).message);
+        data = (await r.json()) as StartResponse;
+      }
       await sleep(Math.max(0, MIN_LOADING_MS - (Date.now() - started)));
       setToken(data.token);
       setHonorific(data.honorific);
@@ -98,8 +134,9 @@ export function Game({ seller }: { seller: SellerPublic }) {
       setDevTurns([]);
       setPendingEnd(null);
       setFinal(null);
+      setJuraganEnd(null);
       setInput("");
-      setOffer(Math.round((seller.openingPrice * seller.stepperStartPct) / step) * step);
+      setOffer(Math.round((data.view.openingPrice * seller.stepperStartPct) / step) * step);
       setTerms(defaultTerms());
       setPhase("playing");
     } catch (err) {
@@ -131,7 +168,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
           action,
           offer: opts.offer ?? null,
           terms: seller.issues ? terms : undefined,
-          dev: prefs.dev,
+          dev: prefs.dev && !juragan,
           lang: prefs.lang,
         }),
       });
@@ -167,7 +204,8 @@ export function Game({ seller }: { seller: SellerPublic }) {
       if (data.dev) setDevTurns((d) => [...d, data.dev!]);
       if (data.result) {
         setPendingEnd({ result: data.result, reveal: data.reveal, share: data.share });
-        if (!data.result.unranked) saveResult(seller.id, data.result.grade, data.result.badges);
+        if (!juragan && !data.result.unranked) account.recordResult(seller.id, data.result.grade, data.result.badges);
+        if (data.juragan) setJuraganEnd({ ...data.juragan, finalPrice: data.view.status === "deal" ? data.result.finalPrice : null });
       }
     } catch {
       setTranscript(before);
@@ -226,25 +264,33 @@ export function Game({ seller }: { seller: SellerPublic }) {
 
       {/* Top bar */}
       <div className="relative z-20 flex items-center justify-between gap-1.5 px-3 pt-2">
-        <Link href="/map" className="pixel focus-ring border-2 border-muted/40 bg-navy/70 px-1.5 py-1 text-[0.55rem] text-[var(--text)]">
-          ◀ {t("backToMap")}
+        <Link href={backHref} className="pixel focus-ring border-2 border-muted/40 bg-navy/70 px-1.5 py-1 text-[0.55rem] text-[var(--text)]">
+          ◀ {juragan ? t("haggleBack") : t("backToMap")}
         </Link>
         <div className="flex gap-1.5">
           <Toggle on={prefs.sound} onClick={() => setPref("sound", !prefs.sound)} label={t("sound")} icon={prefs.sound ? "🔊" : "🔇"} />
           <Toggle on={prefs.crt} onClick={() => setPref("crt", !prefs.crt)} label={t("crt")} icon="📺" />
-          <Toggle on={prefs.dev} onClick={() => setPref("dev", !prefs.dev)} label={t("devPanel")} icon="⚙" />
+          {!juragan && <Toggle on={prefs.dev} onClick={() => setPref("dev", !prefs.dev)} label={t("devPanel")} icon="⚙" />}
           <Toggle on={false} onClick={() => setPref("lang", prefs.lang === "id" ? "en" : "id")} label={t("lang")} icon="🌐" />
         </div>
       </div>
 
       {phase === "intro" && (
         <>
-          <MissionIntro seller={seller} honorific={honorific} onHonorific={setHonorific} onStart={start} starting={starting} />
+          {juragan ? (
+            <HaggleIntro seller={seller} haggle={juragan} honorific={honorific} onHonorific={setHonorific} onStart={start} starting={starting} />
+          ) : (
+            <MissionIntro seller={seller} honorific={honorific} onHonorific={setHonorific} onStart={start} starting={starting} />
+          )}
           {notice && <p className="relative z-10 pb-6 text-center text-sm text-kunyit">{notice}</p>}
         </>
       )}
 
-      {phase === "result" && final && token && (
+      {phase === "result" && final && juragan && (
+        <HaggleResult seller={seller} haggle={juragan} end={juraganEnd} />
+      )}
+
+      {phase === "result" && final && token && !juragan && (
         <ResultScreen seller={seller} result={final.result} reveal={final.reveal} transcript={transcript} token={token} share={final.share} onPlayAgain={() => setPhase("intro")} />
       )}
 
@@ -253,7 +299,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
           {/* HUD */}
           <div className="pixel-box mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2">
             <div className="flex gap-3 sm:gap-4">
-              <MoneyCounter label={buying ? t("minimumHud") : t("wallet")} value={view.playerBudget} />
+              <MoneyCounter label={juragan ? t("marketPriceHud") : buying ? t("minimumHud") : t("wallet")} value={view.playerBudget} />
               <div>
                 <MoneyCounter label={buying ? t("bidHud") : t("ask")} value={view.currentAsk} tone="cyan" />
                 {extrasValue !== 0 && (
@@ -491,7 +537,7 @@ export function Game({ seller }: { seller: SellerPublic }) {
 
       {starting && <LoadingScreen />}
       {callbackText && <CallbackFx text={callbackText} onDone={() => setCallbackText(null)} />}
-      {prefs.dev && phase !== "intro" && <DevPanel turns={devTurns} onClose={() => setPref("dev", false)} />}
+      {prefs.dev && !juragan && phase !== "intro" && <DevPanel turns={devTurns} onClose={() => setPref("dev", false)} />}
     </main>
   );
 }

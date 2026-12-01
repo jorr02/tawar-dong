@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { usePrefs } from "@/components/PrefsProvider";
 import { SellerPortrait } from "@/components/pixel/portraits";
@@ -43,6 +44,7 @@ function newKey(): string {
 
 export function Market({ state, energy, onState }: { state: JuraganState; energy: number; onState: (s: JuraganState) => void }) {
   const { t, prefs } = usePrefs();
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("pasar");
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; good: boolean } | null>(null);
@@ -87,6 +89,9 @@ export function Market({ state, energy, onState }: { state: JuraganState; energy
   const sellers = PLACES.filter((p) => p.kind === "seller");
   const buyers = PLACES.filter((p) => p.kind === "buyer");
   const noEnergy = energy < JURAGAN.energyCost.quickTrade;
+  const noHaggleEnergy = energy < JURAGAN.energyCost.haggle;
+  const haggle = (place: Place, item: ItemId, qty: number, side: TradeSide) =>
+    router.push(`/juragan/tawar?place=${place.id}&item=${item}&side=${side}&qty=${qty}`);
 
   return (
     <section className="space-y-3">
@@ -136,6 +141,8 @@ export function Market({ state, energy, onState }: { state: JuraganState; energy
                   disabled={busy || noEnergy}
                   action={(qty) => t("tradeBuy", { total: formatRupiah(price * qty) })}
                   onTrade={(qty) => doTrade(place, item, qty, "buy")}
+                  haggleDisabled={busy || noHaggleEnergy}
+                  onHaggle={(qty) => haggle(place, item, qty, "buy")}
                 />
               );
             })}
@@ -161,6 +168,8 @@ export function Market({ state, energy, onState }: { state: JuraganState; energy
                     disabled={busy || noEnergy}
                     action={(qty) => t("tradeSell", { total: formatRupiah(price * qty) })}
                     onTrade={(qty) => doTrade(place, item, qty, "sell")}
+                    haggleDisabled={busy || noHaggleEnergy}
+                    onHaggle={(qty) => haggle(place, item, qty, "sell")}
                   />
                 );
               })}
@@ -233,6 +242,8 @@ function TradeRow({
   goal,
   action,
   onTrade,
+  onHaggle,
+  haggleDisabled,
 }: {
   item: ItemId;
   price: number;
@@ -242,6 +253,9 @@ function TradeRow({
   goal?: boolean;
   action: (qty: number) => string;
   onTrade: (qty: number) => void;
+  /** Open a haggle for this row instead of the posted price (⚡3). */
+  onHaggle?: (qty: number) => void;
+  haggleDisabled?: boolean;
 }) {
   const { t, prefs } = usePrefs();
   const [qty, setQty] = useState(1);
@@ -275,8 +289,18 @@ function TradeRow({
           onClick={() => onTrade(n)}
           className="btn-arcade bg-kunyit px-2 py-2 text-[0.55rem] text-navy"
         >
-          {action(n)} <span className="opacity-70">⚡1</span>
+          {action(n)} <span className="opacity-70">⚡{JURAGAN.energyCost.quickTrade}</span>
         </button>
+        {onHaggle && (
+          <button
+            type="button"
+            disabled={haggleDisabled || max < 1}
+            onClick={() => onHaggle(n)}
+            className="btn-arcade bg-magenta px-2 py-2 text-[0.55rem] text-navy"
+          >
+            🤝 {t("haggleBtn")} <span className="opacity-70">⚡{JURAGAN.energyCost.haggle}</span>
+          </button>
+        )}
       </div>
     </div>
   );

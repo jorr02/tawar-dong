@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
+import { AccountButton } from "@/components/AccountButton";
+import { useAccount } from "@/components/AccountProvider";
 import { Toggle } from "@/components/hud/Hud";
 import { usePrefs } from "@/components/PrefsProvider";
 import { hasPortrait, SellerPortrait } from "@/components/pixel/portraits";
 import { CityMapScene } from "@/components/pixel/scenes";
 import { formatRupiah } from "@/lib/engine/price-parse";
-import { BADGES, loadProgress, readUnlockAll, type Progress } from "@/lib/game/badges";
-import { CHEAT_UNLOCKED_EVENT, OPEN_CHEAT_PROMPT_EVENT } from "@/lib/cheats";
+import { BADGES, type Progress } from "@/lib/game/badges";
+import { OPEN_CHEAT_PROMPT_EVENT } from "@/lib/cheats";
 import { previousSeller, SELLERS_PUBLIC, type SellerPublic } from "@/lib/sellers/catalog";
 
 const PASSING = ["S", "A", "B", "C"];
@@ -23,18 +25,8 @@ export function isUnlocked(seller: SellerPublic, progress: Progress, unlockAll: 
 
 export function SellerSelect() {
   const { t, prefs, setPref } = usePrefs();
-  const [progress, setProgress] = useState<Progress>({});
-  const [unlockAll, setUnlockAll] = useState(false);
-
-  useEffect(() => {
-    // localStorage + query string are only readable after hydration.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setProgress(loadProgress());
-    setUnlockAll(readUnlockAll());
-    const onCheat = () => setUnlockAll(true);
-    window.addEventListener(CHEAT_UNLOCKED_EVENT, onCheat);
-    return () => window.removeEventListener(CHEAT_UNLOCKED_EVENT, onCheat);
-  }, []);
+  // Progress lives on this browser and, when signed in, on the account (merged).
+  const { progress, unlockAll } = useAccount();
 
   // Easter egg for phones (no keyboard to type a cheat): tap the monument 5 times quickly.
   const taps = useRef<number[]>([]);
@@ -54,6 +46,7 @@ export function SellerSelect() {
           ◀ TAWAR DONG!
         </Link>
         <div className="flex gap-1.5">
+          <AccountButton />
           <Toggle on={false} onClick={() => setPref("lang", prefs.lang === "id" ? "en" : "id")} label={t("lang")} icon="🌐" />
         </div>
       </div>

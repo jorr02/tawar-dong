@@ -1,4 +1,5 @@
 import "server-only";
+import { ensureAccount } from "@/lib/account/store";
 import { sanitizeNickname } from "@/lib/game/nickname";
 import { JURAGAN } from "./config";
 import { energyNow } from "./energy";
@@ -27,11 +28,6 @@ export type JuraganState = {
   inventory: { item: ItemId; qty: number; costTotal: number; value: number }[];
 };
 
-function displayName(raw: string): string {
-  const clean = sanitizeNickname(raw.split(" ").slice(0, 2).join(" "));
-  return clean.slice(0, 16);
-}
-
 /**
  * Make sure the player, this month's season and their season state exist.
  * A new season state starts with Rp100.000 and a full tank, recorded as a "start" ledger line.
@@ -40,10 +36,7 @@ export async function ensurePlayer(user: SignedInUser, now = new Date()): Promis
   const db = adminClient();
   const season = seasonFor(now);
 
-  const players = await db
-    .from("juragan_players")
-    .upsert({ id: user.id, display_name: displayName(user.name) }, { onConflict: "id", ignoreDuplicates: true });
-  if (players.error) throw players.error;
+  await ensureAccount(user);
 
   const seasons = await db
     .from("juragan_seasons")
@@ -166,11 +159,14 @@ export async function trade(args: {
   qty: number;
   side: TradeSide;
   now?: Date;
+  /** A haggled deal: its agreed unit price, the market day it was agreed on, and no extra energy. */
+  haggled?: { unitPrice: number; day: string };
 }): Promise<TradeResult> {
   const now = args.now ?? new Date();
-  const day = marketDay(now);
+  const day = args.haggled?.day ?? marketDay(now);
   const q = quote(day, args.placeId, args.item, args.side);
   if (!q) return { ok: false, error: "not_traded_here" };
+  const unitPrice = args.haggled?.unitPrice ?? q.unitPrice;
   const { data, error } = await adminClient().rpc("juragan_trade", {
     p_player: args.userId,
     p_season: seasonFor(now).id,
@@ -178,11 +174,11 @@ export async function trade(args: {
     p_side: args.side,
     p_item: args.item,
     p_qty: args.qty,
-    p_unit_price: q.unitPrice,
+    p_unit_price: unitPrice,
     p_place: q.place.id,
     p_day: day,
     p_daily_limit: q.dailyLimit,
-    p_energy_cost: JURAGAN.energyCost.quickTrade,
+    p_energy_cost: args.haggled ? 0 : JURAGAN.energyCost.quickTrade,
     p_max_energy: JURAGAN.maxEnergy,
     p_refill_seconds: JURAGAN.refillSeconds,
     p_goal_item: GOAL_ITEM,
@@ -196,8 +192,8 @@ export async function trade(args: {
     side: args.side,
     item: args.item,
     qty: args.qty,
-    unitPrice: q.unitPrice,
-    total: q.unitPrice * args.qty,
+    unitPrice,
+    total: unitPrice * args.qty,
   };
 }
 
@@ -222,7 +218,7 @@ export async function applyAction(args: {
   key: string;
   cashDelta: number;
   energyCost: number;
-  reason: "buy" | "sell" | "order" | "adjust";
+  reason: "buy" | "sell" | "order" | "adjust" | "haggle";
   meta?: Record<string, unknown>;
   now?: Date;
 }): Promise<ApplyResult> {

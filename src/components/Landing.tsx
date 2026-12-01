@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AccountButton } from "@/components/AccountButton";
 import { usePrefs } from "@/components/PrefsProvider";
 import { SellerPortrait } from "@/components/pixel/portraits";
 import { TanahAbangScene } from "@/components/pixel/TanahAbangScene";
@@ -24,6 +25,7 @@ export function Landing() {
         </div>
 
         <div className="relative z-10 flex justify-end gap-1.5 px-3 pt-2">
+          <AccountButton />
           <Toggle on={prefs.crt} onClick={() => setPref("crt", !prefs.crt)} label={t("crt")} icon="📺" />
           <Toggle on={false} onClick={() => setPref("lang", prefs.lang === "id" ? "en" : "id")} label={t("lang")} icon="🌐" />
         </div>

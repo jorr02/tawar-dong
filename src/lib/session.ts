@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { EncryptJWT, jwtDecrypt } from "jose";
 import type { Honorific, RoundState } from "@/lib/engine/types";
 import type { TranscriptEntry } from "@/lib/game/types";
+import type { HaggleTicket } from "@/lib/juragan/haggle";
 
 // Round state travels with the client as an encrypted token (JWE, A256GCM).
 // Encrypted, not just signed, because it contains the secret floor price.
@@ -16,6 +17,8 @@ export type Session = {
   honorific: Honorific;
   /** The dev panel was opened during this round: unranked. */
   devPeek: boolean;
+  /** Mode Juragan haggle: who is haggling, for what; a deal settles to their wallet. */
+  juragan?: HaggleTicket;
 };
 
 const DEV_FALLBACK_SECRET = "tawar-dong-local-dev-secret-do-not-use-in-prod";

@@ -24,17 +24,36 @@ export function loadProgress(): Progress {
 
 const ORDER = ["S", "A", "B", "C", "D"];
 
-export function saveResult(sellerId: string, grade: string | null, badges: BadgeId[]) {
+type Entry = Progress[string];
+
+/** Best grade wins (S best … D worst), badges add up. */
+export function mergeEntry(a: Entry | undefined, b: Entry | undefined): Entry {
+  const ga = a?.bestGrade ?? null;
+  const gb = b?.bestGrade ?? null;
+  const bestGrade = ga === null ? gb : gb === null ? ga : ORDER.indexOf(ga) <= ORDER.indexOf(gb) ? ga : gb;
+  return { bestGrade, badges: [...new Set([...(a?.badges ?? []), ...(b?.badges ?? [])])] };
+}
+
+export function mergeProgress(a: Progress, b: Progress): Progress {
+  const out: Progress = {};
+  for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) out[id] = mergeEntry(a[id], b[id]);
+  return out;
+}
+
+export function storeProgress(p: Progress) {
   try {
-    const p = loadProgress();
-    const prev = p[sellerId];
-    const best =
-      prev?.bestGrade && (grade === null || ORDER.indexOf(prev.bestGrade) <= ORDER.indexOf(grade)) ? prev.bestGrade : grade;
-    p[sellerId] = { bestGrade: best, badges: [...new Set([...(prev?.badges ?? []), ...badges])] };
     window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(p));
   } catch {
     /* storage blocked */
   }
+}
+
+/** Save one round's result on this browser; returns the level's merged entry. */
+export function saveResult(sellerId: string, grade: string | null, badges: BadgeId[]): Entry {
+  const p = loadProgress();
+  p[sellerId] = mergeEntry(p[sellerId], { bestGrade: grade, badges });
+  storeProgress(p);
+  return p[sellerId];
 }
 
 const UNLOCK_ALL_KEY = "tawar-dong:unlock-all";
