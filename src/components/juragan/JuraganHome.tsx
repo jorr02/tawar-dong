@@ -8,6 +8,7 @@ import { usePrefs } from "@/components/PrefsProvider";
 import { formatRupiah } from "@/lib/engine/price-parse";
 import { JURAGAN } from "@/lib/juragan/config";
 import { energyNow } from "@/lib/juragan/energy";
+import type { Leaderboard } from "@/lib/juragan/leaderboard";
 import type { JuraganState } from "@/lib/juragan/store";
 import { Market } from "./Market";
 
@@ -111,6 +112,8 @@ function SignIn() {
 function Dashboard({ state, onRenamed, onState }: { state: JuraganState; onRenamed: () => void; onState: (s: JuraganState) => void }) {
   const { t, prefs } = usePrefs();
   const now = useNow(15_000);
+  const board = useBoard(state.cash, state.inventory.length);
+  const myRank = board ? (board.top.find((e) => e.you) ?? board.me)?.rank ?? null : null;
   const energy = energyNow(state.energyStored, new Date(state.energyUpdatedAt), now, state.maxEnergy, state.refillSeconds);
   const minutesToRefill = energy.nextRefillAt ? Math.max(1, Math.ceil((energy.nextRefillAt.getTime() - now.getTime()) / 60_000)) : null;
   const goalShare = Math.min(1, state.netWorth / state.goal.price);
@@ -128,9 +131,14 @@ function Dashboard({ state, onRenamed, onState }: { state: JuraganState; onRenam
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Nickname name={state.player.name} onRenamed={onRenamed} />
-        <span className="pixel border-2 border-cyan px-2 py-1 text-[0.5rem] text-cyan">
-          {t("juraganSeason", { name: seasonName, days: daysLeft })}
-        </span>
+        <div className="flex flex-wrap gap-2">
+          {myRank !== null && (
+            <span className="pixel border-2 border-kunyit px-2 py-1 text-[0.5rem] text-kunyit">🏆 {t("boardRankChip", { rank: myRank })}</span>
+          )}
+          <span className="pixel border-2 border-cyan px-2 py-1 text-[0.5rem] text-cyan">
+            {t("juraganSeason", { name: seasonName, days: daysLeft })}
+          </span>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -193,7 +201,7 @@ function Dashboard({ state, onRenamed, onState }: { state: JuraganState; onRenam
       )}
 
       <p className="pixel text-[0.5rem] text-muted">🌅 {t("juraganNextPasar", { hours: hoursToPasar })}</p>
-      <Market state={state} energy={energy.energy} onState={onState} />
+      <Market state={state} energy={energy.energy} onState={onState} board={board} />
 
       <form action="/auth/signout" method="post">
         <input type="hidden" name="next" value="/juragan" />
@@ -203,6 +211,24 @@ function Dashboard({ state, onRenamed, onState }: { state: JuraganState; onRenam
       </form>
     </div>
   );
+}
+
+/** This season's leaderboard; reloads after trades (cash or goods changed). */
+function useBoard(cash: number, goods: number): Leaderboard | null {
+  const [board, setBoard] = useState<Leaderboard | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/juragan/leaderboard", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ board: Leaderboard }>) : null))
+      .then((d) => {
+        if (!cancelled && d) setBoard(d.board);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [cash, goods]);
+  return board;
 }
 
 function Nickname({ name, onRenamed }: { name: string; onRenamed: () => void }) {
@@ -235,7 +261,7 @@ function Nickname({ name, onRenamed }: { name: string; onRenamed: () => void }) 
     );
   }
   return (
-    <form onSubmit={save} className="flex items-center gap-2">
+    <form onSubmit={save} className="flex flex-wrap items-center gap-2">
       <label htmlFor="juragan-name" className="sr-only">
         {t("juraganRename")}
       </label>
@@ -250,6 +276,7 @@ function Nickname({ name, onRenamed }: { name: string; onRenamed: () => void }) 
       <button type="submit" className="btn-arcade bg-cyan px-2 py-1 text-navy">
         ✓
       </button>
+      <span className="basis-full text-xs text-muted">{t("boardNameHint")}</span>
     </form>
   );
 }

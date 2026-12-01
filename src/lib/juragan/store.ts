@@ -3,6 +3,7 @@ import { ensureAccount } from "@/lib/account/store";
 import { sanitizeNickname } from "@/lib/game/nickname";
 import { JURAGAN } from "./config";
 import { energyNow } from "./energy";
+import { rankBoard, type BoardRow, type Leaderboard } from "./leaderboard";
 import { GOAL_ITEM, ITEMS, marketDay, nextPasarPagi, quickSellValue, quote, usageKey, type ItemId, type TradeSide } from "./market";
 import { seasonFor } from "./season";
 import { adminClient, type SignedInUser } from "./supabase";
@@ -250,4 +251,18 @@ export async function applyAction(args: {
     energy: Number(row.energy),
     energyUpdatedAt: row.energy_updated_at as string,
   };
+}
+
+/** This season's board, ranked by net worth. Only players who traded at least once are on it. */
+export async function loadLeaderboard(userId: string | null, now = new Date()): Promise<Leaderboard> {
+  const { data, error } = await adminClient().rpc("juragan_leaderboard", { p_season: seasonFor(now).id });
+  if (error) throw error;
+  const rows: BoardRow[] = ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    playerId: r.player_id as string,
+    name: r.display_name as string,
+    cash: Number(r.cash),
+    goalReachedAt: (r.goal_reached_at as string | null) ?? null,
+    inventory: Object.fromEntries(Object.entries((r.inventory ?? {}) as Record<string, unknown>).map(([k, v]) => [k, Number(v)])),
+  }));
+  return rankBoard(rows, marketDay(now), userId);
 }

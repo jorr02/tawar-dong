@@ -18,11 +18,12 @@ import {
   type Place,
   type TradeSide,
 } from "@/lib/juragan/market";
+import type { Leaderboard } from "@/lib/juragan/leaderboard";
 import type { JuraganState, TradeError, TradeResult } from "@/lib/juragan/store";
 import type { StringKey } from "@/lib/i18n";
 import { sfx } from "@/lib/sfx";
 
-type Tab = "pasar" | "pembeli" | "gudang";
+type Tab = "pasar" | "pembeli" | "gudang" | "papan";
 
 const ERROR_KEYS: Record<TradeError, StringKey> = {
   no_energy: "tradeNoEnergy",
@@ -42,7 +43,17 @@ function newKey(): string {
   }
 }
 
-export function Market({ state, energy, onState }: { state: JuraganState; energy: number; onState: (s: JuraganState) => void }) {
+export function Market({
+  state,
+  energy,
+  onState,
+  board,
+}: {
+  state: JuraganState;
+  energy: number;
+  onState: (s: JuraganState) => void;
+  board: Leaderboard | null;
+}) {
   const { t, prefs } = usePrefs();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("pasar");
@@ -95,12 +106,13 @@ export function Market({ state, energy, onState }: { state: JuraganState; energy
 
   return (
     <section className="space-y-3">
-      <div className="grid grid-cols-3 gap-2" role="tablist">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist">
         {(
           [
             ["pasar", `🏪 ${t("tabMarket")}`],
             ["pembeli", `🤝 ${t("tabBuyers")}`],
             ["gudang", `📦 ${t("tabGudang")} (${state.inventory.reduce((s, i) => s + i.qty, 0)})`],
+            ["papan", `🏆 ${t("tabBoard")}`],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -212,7 +224,59 @@ export function Market({ state, energy, onState }: { state: JuraganState; energy
             );
           })
         ))}
+      {tab === "papan" && <Board board={board} />}
     </section>
+  );
+}
+
+function Board({ board }: { board: Leaderboard | null }) {
+  const { t } = usePrefs();
+  if (!board) return <p className="anim-blink text-muted">{t("loadingTitle")}</p>;
+  const row = (e: Leaderboard["top"][number]) => (
+    <li
+      key={`${e.rank}-${e.name}-${e.you}`}
+      className={`flex items-center gap-3 px-3 py-2 ${e.you ? "bg-kunyit/15 text-kunyit" : ""}`}
+    >
+      <span className={`pixel w-8 shrink-0 text-[0.6rem] ${e.rank <= 3 ? "text-kunyit" : "text-muted"}`}>
+        {e.rank === 1 ? "🥇" : e.rank === 2 ? "🥈" : e.rank === 3 ? "🥉" : `#${e.rank}`}
+      </span>
+      <span className="min-w-0 flex-1 truncate font-bold">
+        {e.name}
+        {e.you && <span className="pixel ml-2 text-[0.45rem]">({t("boardYou")})</span>}
+        {e.motor && <span className="ml-1" title={t("boardMotor")}>🛵</span>}
+      </span>
+      <span className="pixel money-glow text-[0.55rem]">{formatRupiah(e.netWorth)}</span>
+    </li>
+  );
+  return (
+    <div className="space-y-3">
+      {board.motorClub.length > 0 && (
+        <div className="pixel-box p-3" style={{ borderColor: "var(--neon-green)" }}>
+          <div className="pixel text-[0.5rem] text-[var(--neon-green)]">🛵 {t("boardMotorClub")}</div>
+          <ol className="mt-2 flex flex-wrap gap-2 text-sm">
+            {board.motorClub.map((m, i) => (
+              <li key={`${m.name}-${m.reachedAt}`} className={`border-2 px-2 py-0.5 ${m.you ? "border-kunyit text-kunyit" : "border-[var(--neon-green)]/50"}`}>
+                {i + 1}. {m.name}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      <div className="pixel-box">
+        <div className="flex items-center justify-between px-3 pt-3">
+          <div className="pixel text-[0.5rem] text-muted">{t("boardTitle")}</div>
+          <div className="pixel text-[0.45rem] text-muted">{t("boardPlayers", { n: board.players })}</div>
+        </div>
+        {board.top.length === 0 ? (
+          <p className="p-3 text-sm text-muted">{t("boardEmpty")}</p>
+        ) : (
+          <ol className="mt-2 divide-y divide-white/10">{board.top.map(row)}</ol>
+        )}
+        {board.me && <ol className="border-t-2 border-dashed border-muted/40">{row(board.me)}</ol>}
+      </div>
+      {!board.top.some((e) => e.you) && !board.me && <p className="text-xs text-muted">{t("boardNotYet")}</p>}
+      <p className="text-xs text-muted">{t("boardHow")}</p>
+    </div>
   );
 }
 
