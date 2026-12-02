@@ -166,7 +166,7 @@ export function nextPasarPagi(now: Date): Date {
 }
 
 /** Small deterministic hash → [0, 1). Same inputs, same number, on server and browser. */
-function seeded(text: string): number {
+export function seeded(text: string): number {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);

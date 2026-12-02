@@ -4,6 +4,7 @@ import { sanitizeNickname } from "@/lib/game/nickname";
 import { JURAGAN } from "./config";
 import { energyNow } from "./energy";
 import { rankBoard, type BoardRow, type Leaderboard } from "./leaderboard";
+import { MAX_OPEN_ORDERS, openOrders, orderBoard, orderById, type OrderView } from "./orders";
 import { EMPTY_RELATION, POINTS, stockBonus, type Outcome, type Relation } from "./relations";
 import { GOAL_ITEM, ITEMS, marketDay, nextPasarPagi, quickSellValue, quote, usageKey, type ItemId, type TradeSide } from "./market";
 import { seasonFor } from "./season";
@@ -30,6 +31,8 @@ export type JuraganState = {
   inventory: { item: ItemId; qty: number; costTotal: number; value: number }[];
   /** Langganan with each character this season (missing = Baru, never traded). */
   relations: Record<string, Relation>;
+  /** Today's order offers plus the ones you accepted (see orders.ts). */
+  orders: OrderView[];
 };
 
 const REL_COLUMNS = "place, points, deals, haggles, last_side, last_item, last_qty, last_price, last_outcome, last_at";
@@ -153,7 +156,7 @@ export async function loadState(userId: string, now = new Date()): Promise<Jurag
   const db = adminClient();
   const season = seasonFor(now);
   const day = marketDay(now);
-  const [player, state, inventory, today, rels] = await Promise.all([
+  const [player, state, inventory, today, rels, orderRows] = await Promise.all([
     db.from("juragan_players").select("display_name").eq("id", userId).maybeSingle(),
     db
       .from("juragan_player_state")
@@ -170,8 +173,40 @@ export async function loadState(userId: string, now = new Date()): Promise<Jurag
       .in("reason", ["buy", "sell"])
       .eq("meta->>day", day),
     db.from("juragan_relationships").select(REL_COLUMNS).eq("player_id", userId).eq("season_id", season.id),
+    db.from("juragan_ledger").select("idempotency_key").eq("player_id", userId).eq("season_id", season.id).like("idempotency_key", "order%"),
   ]);
-  for (const r of [player, state, inventory, today, rels]) if (r.error) throw r.error;
+  for (const r of [player, state, inventory, today, rels, orderRows]) if (r.error) throw r.error;
+
+  // Orders: accepted / delivered come from the ledger. A missed deadline costs langganan once.
+  const accepted = new Set<string>();
+  const delivered = new Set<string>();
+  for (const r of orderRows.data ?? []) {
+    const key = r.idempotency_key as string;
+    if (key.startsWith("order-accept:")) accepted.add(key.slice("order-accept:".length));
+    else if (key.startsWith("order:")) delivered.add(key.slice("order:".length));
+  }
+  const orders = orderBoard(userId, day, now, accepted, delivered);
+  for (const o of orders.filter((x) => x.status === "missed")) {
+    await relate({
+      userId,
+      placeId: o.place,
+      key: `order-miss:${o.id}`,
+      points: POINTS.missedOrder,
+      deal: false,
+      haggle: false,
+      side: "sell",
+      item: o.item,
+      qty: o.qty,
+      price: o.unitPrice,
+      outcome: "no_deal",
+      now,
+    }).catch((err) => console.error("order miss failed:", err instanceof Error ? err.message : err));
+  }
+  // Read relationships after any penalty above, so the market shows the new level.
+  const relRows = orders.some((x) => x.status === "missed")
+    ? await db.from("juragan_relationships").select(REL_COLUMNS).eq("player_id", userId).eq("season_id", season.id)
+    : rels;
+  if (relRows.error) throw relRows.error;
   if (!player.data || !state.data) return null;
 
   const usage: Record<string, number> = {};
@@ -209,7 +244,8 @@ export async function loadState(userId: string, now = new Date()): Promise<Jurag
     nextPasarPagi: nextPasarPagi(now).toISOString(),
     usage,
     inventory: items,
-    relations: Object.fromEntries((rels.data ?? []).map((r) => [r.place as string, toRelation(r)])),
+    relations: Object.fromEntries((relRows.data ?? []).map((r) => [r.place as string, toRelation(r)])),
+    orders,
   };
 }
 
@@ -357,4 +393,77 @@ export async function loadLeaderboard(userId: string | null, now = new Date()): 
     inventory: Object.fromEntries(Object.entries((r.inventory ?? {}) as Record<string, unknown>).map(([k, v]) => [k, Number(v)])),
   }));
   return rankBoard(rows, marketDay(now), userId);
+}
+
+export type OrderError = "not_found" | "not_offered" | "too_many" | "not_accepted" | "late" | "done" | TradeError;
+export type OrderResult = { ok: true; total: number } | { ok: false; error: OrderError };
+
+/** Accept one of today's order offers (free; at most MAX_OPEN_ORDERS open at a time). */
+export async function acceptOrder(userId: string, id: string, now = new Date()): Promise<OrderResult> {
+  const state = await loadState(userId, now);
+  if (!state) return { ok: false, error: "no_state" };
+  const view = state.orders.find((o) => o.id === id);
+  if (!view) return { ok: false, error: "not_found" };
+  if (view.status === "accepted") return { ok: true, total: view.total };
+  if (view.status !== "offered") return { ok: false, error: "not_offered" };
+  if (openOrders(state.orders) >= MAX_OPEN_ORDERS) return { ok: false, error: "too_many" };
+  const res = await applyAction({
+    userId,
+    key: `order-accept:${id}`,
+    cashDelta: 0,
+    energyCost: 0,
+    reason: "adjust",
+    meta: { order: id, place: view.place, item: view.item, qty: view.qty },
+    now,
+  });
+  return res.ok ? { ok: true, total: view.total } : { ok: false, error: res.error };
+}
+
+/** Deliver an accepted order from the gudang: ⚡1, paid at the order price, +3 langganan. */
+export async function deliverOrder(userId: string, id: string, now = new Date()): Promise<OrderResult> {
+  const order = orderById(userId, id);
+  if (!order) return { ok: false, error: "not_found" };
+  const state = await loadState(userId, now);
+  if (!state) return { ok: false, error: "no_state" };
+  const view = state.orders.find((o) => o.id === id);
+  if (!view) return { ok: false, error: "not_found" };
+  if (view.status === "delivered") return { ok: false, error: "done" };
+  if (view.status === "missed") return { ok: false, error: "late" };
+  if (view.status !== "accepted") return { ok: false, error: "not_accepted" };
+
+  const { data, error } = await adminClient().rpc("juragan_trade", {
+    p_player: userId,
+    p_season: seasonFor(now).id,
+    p_key: `order:${id}`,
+    p_side: "sell",
+    p_item: order.item,
+    p_qty: order.qty,
+    p_unit_price: order.unitPrice,
+    // Not the buyer's own id, so an order never uses up their daily demand.
+    p_place: `order:${order.place}`,
+    p_day: state.day,
+    p_daily_limit: null,
+    p_energy_cost: JURAGAN.energyCost.quickTrade,
+    p_max_energy: JURAGAN.maxEnergy,
+    p_refill_seconds: JURAGAN.refillSeconds,
+    p_goal_item: GOAL_ITEM,
+  });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as { ok: boolean; error: string | null };
+  if (!row.ok) return { ok: false, error: (row.error ?? "bad_input") as TradeError };
+  await relate({
+    userId,
+    placeId: order.place,
+    key: `rel:order:${id}`,
+    points: POINTS.orderDelivered,
+    deal: true,
+    haggle: false,
+    side: "sell",
+    item: order.item,
+    qty: order.qty,
+    price: order.unitPrice,
+    outcome: "deal",
+    now,
+  }).catch((err) => console.error("relate failed:", err instanceof Error ? err.message : err));
+  return { ok: true, total: order.total };
 }

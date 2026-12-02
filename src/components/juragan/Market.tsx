@@ -20,11 +20,12 @@ import {
 } from "@/lib/juragan/market";
 import type { Leaderboard } from "@/lib/juragan/leaderboard";
 import { EMPTY_RELATION, LEVELS, levelIndex, nextLevelAt, stockBonus, type Relation } from "@/lib/juragan/relations";
-import type { JuraganState, TradeError, TradeResult } from "@/lib/juragan/store";
+import { MAX_OPEN_ORDERS, openOrders, type OrderView } from "@/lib/juragan/orders";
+import type { JuraganState, OrderError, OrderResult, TradeError, TradeResult } from "@/lib/juragan/store";
 import type { StringKey } from "@/lib/i18n";
 import { sfx } from "@/lib/sfx";
 
-type Tab = "pasar" | "pembeli" | "gudang" | "papan";
+type Tab = "pasar" | "pembeli" | "pesanan" | "gudang" | "papan";
 
 const ERROR_KEYS: Record<TradeError, StringKey> = {
   no_energy: "tradeNoEnergy",
@@ -100,6 +101,34 @@ export function Market({
     }
   }
 
+  async function doOrder(action: "accept" | "deliver", order: OrderView) {
+    setBusy(true);
+    setToast(null);
+    try {
+      const r = await fetch("/api/juragan/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, id: order.id }),
+      });
+      const data = (await r.json().catch(() => ({}))) as { result?: OrderResult; state?: JuraganState | null };
+      if (data.state) onState(data.state);
+      const res = data.result;
+      if (res?.ok) {
+        if (action === "deliver") sfx.coin();
+        setToast({
+          text: action === "accept" ? t("orderAccepted") : t("orderDelivered", { total: `+${formatRupiah(res.total)}` }),
+          good: true,
+        });
+      } else {
+        setToast({ text: t(res ? (ORDER_ERRORS[res.error] ?? "error") : "error"), good: false });
+      }
+    } catch {
+      setToast({ text: t("error"), good: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const sellers = PLACES.filter((p) => p.kind === "seller");
   const buyers = PLACES.filter((p) => p.kind === "buyer");
   const noEnergy = energy < JURAGAN.energyCost.quickTrade;
@@ -109,11 +138,12 @@ export function Market({
 
   return (
     <section className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist">
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="tablist">
         {(
           [
             ["pasar", `🏪 ${t("tabMarket")}`],
             ["pembeli", `🤝 ${t("tabBuyers")}`],
+            ["pesanan", `📋 ${t("tabOrders")} (${openOrders(state.orders)}/${MAX_OPEN_ORDERS})`],
             ["gudang", `📦 ${t("tabGudang")} (${state.inventory.reduce((s, i) => s + i.qty, 0)})`],
             ["papan", `🏆 ${t("tabBoard")}`],
           ] as const
@@ -229,7 +259,108 @@ export function Market({
           })
         ))}
       {tab === "papan" && <Board board={board} />}
+      {tab === "pesanan" && (
+        <Orders
+          state={state}
+          busy={busy}
+          noEnergy={noEnergy}
+          onAction={(action, order) => doOrder(action, order)}
+        />
+      )}
     </section>
+  );
+}
+
+const ORDER_ERRORS: Record<OrderError, StringKey> = {
+  ...ERROR_KEYS,
+  not_found: "orderGone",
+  not_offered: "orderGone",
+  too_many: "orderTooMany",
+  not_accepted: "orderGone",
+  late: "orderLate",
+  done: "orderDone",
+};
+
+function timeLeft(dueAt: string, now: number, t: ReturnType<typeof usePrefs>["t"]): string {
+  const mins = Math.max(0, Math.floor((Date.parse(dueAt) - now) / 60_000));
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins % 1440) / 60);
+  return days > 0 ? t("orderLeftDays", { d: days, h: hours }) : t("orderLeftHours", { h: hours, m: mins % 60 });
+}
+
+function Orders({
+  state,
+  busy,
+  noEnergy,
+  onAction,
+}: {
+  state: JuraganState;
+  busy: boolean;
+  noEnergy: boolean;
+  onAction: (action: "accept" | "deliver", order: OrderView) => void;
+}) {
+  const { t, prefs } = usePrefs();
+  const [now] = useState(() => Date.now());
+  const full = openOrders(state.orders) >= MAX_OPEN_ORDERS;
+  if (state.orders.length === 0) return <p className="pixel-box p-4 text-sm text-muted">{t("ordersEmpty")}</p>;
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted">📋 {t("ordersHow", { n: MAX_OPEN_ORDERS })}</p>
+      {state.orders.map((o) => {
+        const place = PLACES.find((p) => p.id === o.place)!;
+        const have = state.inventory.find((i) => i.item === o.item)?.qty ?? 0;
+        const item = ITEMS[o.item];
+        const done = o.status === "delivered" || o.status === "missed";
+        return (
+          <div key={o.id} className={`pixel-box space-y-2 p-3 ${done ? "opacity-60" : ""}`}>
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-navy bg-[var(--navy-700)]">
+                <SellerPortrait sellerId={place.portrait ?? place.id} expression="happy" size={36} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="font-bold leading-tight">
+                  {place.name} <span className="pixel ml-1 text-[0.45rem] text-cyan">{t(`orderTier_${o.tier}` as StringKey)}</span>
+                </div>
+                <div className="text-sm">
+                  <span aria-hidden>{item.emoji}</span> {o.qty} × {item.name[prefs.lang]} @ {formatRupiah(o.unitPrice)}
+                </div>
+              </div>
+              <div className="pixel money-glow shrink-0 text-[0.6rem]">{formatRupiah(o.total)}</div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className={o.status === "missed" ? "text-[var(--danger)]" : "text-muted"}>
+                {o.status === "delivered"
+                  ? `✓ ${t("orderStatusDelivered")}`
+                  : o.status === "missed"
+                    ? `✗ ${t("orderStatusMissed")}`
+                    : `⏳ ${timeLeft(o.dueAt, now, t)} · ${t("tradeYouHave", { n: have })}`}
+              </span>
+              {o.status === "offered" && (
+                <button
+                  type="button"
+                  disabled={busy || full}
+                  title={full ? t("orderTooMany") : undefined}
+                  onClick={() => onAction("accept", o)}
+                  className="btn-arcade bg-cyan px-2 py-2 text-[0.55rem] text-navy"
+                >
+                  ✍ {t("orderAccept")}
+                </button>
+              )}
+              {o.status === "accepted" && (
+                <button
+                  type="button"
+                  disabled={busy || noEnergy || have < o.qty}
+                  onClick={() => onAction("deliver", o)}
+                  className="btn-arcade bg-[var(--neon-green)] px-2 py-2 text-[0.55rem] text-navy"
+                >
+                  🚚 {t("orderDeliver")} <span className="opacity-70">⚡{JURAGAN.energyCost.quickTrade}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

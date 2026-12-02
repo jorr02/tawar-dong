@@ -37,7 +37,7 @@ export const EMPTY_RELATION: Relation = { points: 0, deals: 0, haggles: 0, last:
 
 // ---------- Points ----------
 
-export const POINTS = { quickTrade: 1, haggleDeal: 3, happyBonus: 2, walkedAway: -1, angry: -3 } as const;
+export const POINTS = { quickTrade: 1, haggleDeal: 3, happyBonus: 2, walkedAway: -1, angry: -3, orderDelivered: 3, missedOrder: -3 } as const;
 
 /** How a finished haggle went, from the engine's end state. */
 export function haggleOutcome(status: "deal" | "no_deal" | "active", endReason: string | null): Outcome {
