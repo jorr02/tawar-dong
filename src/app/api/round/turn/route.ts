@@ -7,7 +7,8 @@ import { buildReveal, publicView } from "@/lib/game/view";
 import { generateSellerTurn } from "@/lib/llm/seller-turn";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { haggleConfig } from "@/lib/juragan/haggle";
-import { loadState, trade } from "@/lib/juragan/store";
+import { haggleOutcome, hagglePoints } from "@/lib/juragan/relations";
+import { loadState, relate, trade } from "@/lib/juragan/store";
 import { currentUser, juraganConfigured } from "@/lib/juragan/supabase";
 import { getSellerConfig } from "@/lib/sellers";
 import { openSession, sealSession } from "@/lib/session";
@@ -153,6 +154,24 @@ export async function POST(request: Request) {
         console.error("haggle settle failed:", err instanceof Error ? err.message : err);
         settled = { ok: false as const, error: "no_state" as const };
       }
+    }
+    // Langganan: a friendly deal builds the relationship; walking out or wearing them out costs it.
+    // If the deal couldn't settle (e.g. not enough money any more), nothing changes.
+    const outcome = settled && !settled.ok ? null : haggleOutcome(state.status, state.endReason);
+    if (outcome) {
+      await relate({
+        userId: ticket.userId,
+        placeId: ticket.place,
+        key: `haggle-end:${ticket.key}`,
+        points: hagglePoints(outcome, state.mood),
+        deal: outcome === "deal",
+        haggle: true,
+        side: ticket.side,
+        item: ticket.item,
+        qty: ticket.qty,
+        price: state.finalPrice ?? state.currentAsk,
+        outcome,
+      }).catch((err) => console.error("relate failed:", err instanceof Error ? err.message : err));
     }
     const fresh = await loadState(ticket.userId).catch(() => null);
     juragan = { trade: settled, state: fresh };

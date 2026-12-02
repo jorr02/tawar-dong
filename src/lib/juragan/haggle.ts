@@ -2,6 +2,7 @@ import "server-only";
 import { formatRupiah } from "@/lib/engine/price-parse";
 import type { SellerConfig, SellerFallbackLines } from "@/lib/engine/types";
 import { ITEMS, buybackPrice, placeById, quote, type ItemId, type TradeSide } from "./market";
+import { greetingPrefix, moodBonus, openingBonus } from "./relations";
 
 // Mode Juragan haggling ("Tawar"): the same engine as story mode, with a character config built
 // from TODAY'S market price. The code still owns the money:
@@ -23,6 +24,9 @@ export type HaggleTicket = {
   day: string;
   /** Buying: the player's cash when the haggle started, to refuse offers they can't pay. */
   cash: number;
+  /** Langganan points with this character when the haggle started, and what they remember. */
+  points?: number;
+  memory?: string;
 };
 
 type Persona = {
@@ -174,7 +178,15 @@ const roundUp = (v: number, step: number) => Math.ceil(v / step) * step;
 const roundDown = (v: number, step: number) => Math.floor(v / step) * step;
 
 /** Prices for a haggle (all per unit): what the character opens with and its secret limit. */
-export function hagglePrices(day: string, placeId: string, item: ItemId, side: TradeSide): { market: number; opening: number; limit: number; step: number } | null {
+export function hagglePrices(
+  day: string,
+  placeId: string,
+  item: ItemId,
+  side: TradeSide,
+  points = 0,
+): { market: number; opening: number; limit: number; step: number } | null {
+  // Langganan: regulars get a better opening price (never past the secret limit).
+  const bonus = openingBonus(points);
   const persona = PERSONAS[placeId];
   const place = placeById(placeId);
   const q = quote(day, placeId, item, side);
@@ -186,12 +198,16 @@ export function hagglePrices(day: string, placeId: string, item: ItemId, side: T
     // Never at or below the buyback price, so a haggled buy can't be dumped for a profit.
     const buyback = buybackPrice(day, place, item) ?? 0;
     const limit = Math.max(roundUp(market * persona.floorShare, step), roundUp(buyback * 1.04 + 1, step));
-    return { market, opening: market, limit: Math.min(limit, market), step };
+    const capped = Math.min(limit, market);
+    const opening = bonus > 0 ? Math.max(capped, roundDown(market * (1 - bonus), step)) : market;
+    return { market, opening, limit: capped, step };
   }
   if (place.kind !== "buyer" || !persona.bidShare || !persona.ceilingShare) return null;
   // Never round the opening under the posted price: haggling must never start worse than a quick sell.
-  const opening = persona.bidShare >= 1 ? market : roundDown(market * persona.bidShare, step);
-  return { market, opening, limit: Math.max(market, roundDown(market * persona.ceilingShare, step)), step };
+  const limit = Math.max(market, roundDown(market * persona.ceilingShare, step));
+  const base = persona.bidShare >= 1 ? market : roundDown(market * persona.bidShare, step);
+  const opening = bonus > 0 ? Math.min(limit, Math.max(base, roundUp(base * (1 + bonus), step))) : base;
+  return { market, opening, limit, step };
 }
 
 /** Can this place be haggled with for this item and side? */
@@ -208,17 +224,18 @@ const GOOD_SIGNALS = [
 ];
 
 /** The engine config for one haggle. Server-only: it holds the secret limit. */
-export function haggleConfig(t: Pick<HaggleTicket, "place" | "item" | "side" | "qty" | "day">): SellerConfig | null {
+export function haggleConfig(t: Pick<HaggleTicket, "place" | "item" | "side" | "qty" | "day" | "points" | "memory">): SellerConfig | null {
   const persona = PERSONAS[t.place];
   const place = placeById(t.place);
-  const prices = canHaggle(t.place, t.item, t.side) ? hagglePrices(t.day, t.place, t.item, t.side) : null;
+  const points = t.points ?? 0;
+  const prices = canHaggle(t.place, t.item, t.side) ? hagglePrices(t.day, t.place, t.item, t.side, points) : null;
   if (!persona || !place || !prices) return null;
   const item = ITEMS[t.item];
   const buying = t.side === "sell"; // the PLAYER sells, so the character buys
   const what = t.qty > 1 ? `${t.qty} × ${item.name.id} (${item.name.en}). ALL PRICES ARE PER UNIT (per pcs)` : `one ${item.name.id} (${item.name.en})`;
   const scene = `\n\nIn this haggle the player wants to ${buying ? "sell you" : "buy"} ${what}.
 The quantity is FIXED at ${t.qty} for this haggle; only the price is negotiable. If the player asks for a different quantity ("ambil 2", "borong 10"), don't agree to it: say kindly that this deal is for ${t.qty} pcs and they can come back for more after. You may still let bulk talk soften you a little.`;
-  const greeting = persona.greeting.replace("{item}", item.name.id.toLowerCase()).replace("{price}", formatRupiah(prices.opening));
+  const greeting = greetingPrefix(points) + persona.greeting.replace("{item}", item.name.id.toLowerCase()).replace("{price}", formatRupiah(prices.opening));
   return {
     side: buying ? "buy" : "sell",
     id: place.portrait ?? place.id,
@@ -231,13 +248,13 @@ The quantity is FIXED at ${t.qty} for this haggle; only the price is negotiable.
     openingPrice: prices.opening,
     playerBudget: prices.market,
     baseFloor: prices.limit,
-    startMood: persona.startMood,
+    startMood: Math.min(90, persona.startMood + moodBonus(points)),
     startPatience: persona.patience,
     maxConcessionPct: persona.concession,
     traits: [],
     rewardsGoodOffers: persona.rewardsGoodOffers,
     goodOfferSignals: persona.rewardsGoodOffers ? GOOD_SIGNALS : undefined,
-    personaPrompt: persona.prompt + scene,
+    personaPrompt: persona.prompt + scene + (t.memory ? `\n\n# What you remember about this player\n${t.memory}` : ""),
     signatureLines: [],
     debriefLessons: [],
     priceStep: prices.step,

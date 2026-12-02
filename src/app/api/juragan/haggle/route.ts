@@ -7,6 +7,7 @@ import { publicView } from "@/lib/game/view";
 import { JURAGAN } from "@/lib/juragan/config";
 import { canHaggle, haggleConfig, type HaggleTicket } from "@/lib/juragan/haggle";
 import { ITEMS, marketDay, placeById, usageKey, type ItemId } from "@/lib/juragan/market";
+import { EMPTY_RELATION, memoryNote, stockBonus } from "@/lib/juragan/relations";
 import { seasonFor } from "@/lib/juragan/season";
 import { applyAction, ensurePlayer, loadState, type JuraganState } from "@/lib/juragan/store";
 import { currentUser, juraganConfigured } from "@/lib/juragan/supabase";
@@ -56,9 +57,10 @@ export async function POST(request: Request) {
     // Check what we can before charging energy, so a doomed haggle doesn't cost anything.
     const place = placeById(body.place)!;
     const listing = place.listings.find((l) => l.item === item)!;
-    const left = listing.perDay - (before.usage[usageKey(place.id, item, body.side)] ?? 0);
+    const rel = before.relations[place.id] ?? EMPTY_RELATION;
+    const left = listing.perDay + stockBonus(rel.points, item) - (before.usage[usageKey(place.id, item, body.side)] ?? 0);
     if (left < body.qty) return fail("limit", 409, before);
-    const ticketBase = { place: place.id, item, side: body.side, qty: body.qty, day };
+    const ticketBase = { place: place.id, item, side: body.side, qty: body.qty, day, points: rel.points, memory: memoryNote(rel) };
     const config = haggleConfig(ticketBase);
     if (!config) return fail("not_traded_here", 400, before);
     if (body.side === "sell" && (before.inventory.find((i) => i.item === item)?.qty ?? 0) < body.qty) return fail("no_stock", 409, before);

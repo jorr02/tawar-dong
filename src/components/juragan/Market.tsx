@@ -19,6 +19,7 @@ import {
   type TradeSide,
 } from "@/lib/juragan/market";
 import type { Leaderboard } from "@/lib/juragan/leaderboard";
+import { EMPTY_RELATION, LEVELS, levelIndex, nextLevelAt, stockBonus, type Relation } from "@/lib/juragan/relations";
 import type { JuraganState, TradeError, TradeResult } from "@/lib/juragan/store";
 import type { StringKey } from "@/lib/i18n";
 import { sfx } from "@/lib/sfx";
@@ -60,9 +61,11 @@ export function Market({
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; good: boolean } | null>(null);
   const owned = (item: ItemId) => state.inventory.find((i) => i.item === item)?.qty ?? 0;
+  const rel = (place: Place) => state.relations[place.id] ?? EMPTY_RELATION;
   const left = (place: Place, item: ItemId, side: TradeSide) => {
     const listing = place.listings.find((l) => l.item === item)!;
-    return Math.max(0, listing.perDay - (state.usage[usageKey(place.id, item, side)] ?? 0));
+    const bonus = stockBonus(rel(place).points, item); // langganan: extra stock / demand
+    return Math.max(0, listing.perDay + bonus - (state.usage[usageKey(place.id, item, side)] ?? 0));
   };
   const name = (item: ItemId) => ITEMS[item].name[prefs.lang];
 
@@ -135,9 +138,10 @@ export function Market({
       )}
       {noEnergy && <p className="pixel-box px-3 py-2 text-sm text-kunyit">⚡ {t("tradeNoEnergy")}</p>}
 
+      {(tab === "pasar" || tab === "pembeli") && <p className="text-xs text-muted">🤝 {t("relHow")}</p>}
       {tab === "pasar" &&
         sellers.map((place) => (
-          <PlaceCard key={place.id} place={place}>
+          <PlaceCard key={place.id} place={place} relation={rel(place)}>
             {place.listings.map(({ item }) => {
               const price = unitPrice(state.day, place, item)!;
               const stock = left(place, item, "buy");
@@ -165,7 +169,7 @@ export function Market({
         <>
           <p className="text-sm text-muted">{t("buyersHint")}</p>
           {buyers.map((place) => (
-            <PlaceCard key={place.id} place={place}>
+            <PlaceCard key={place.id} place={place} relation={rel(place)}>
               {place.listings.map(({ item }) => {
                 const price = unitPrice(state.day, place, item)!;
                 const demand = left(place, item, "sell");
@@ -280,16 +284,27 @@ function Board({ board }: { board: Leaderboard | null }) {
   );
 }
 
-function PlaceCard({ place, children }: { place: Place; children: React.ReactNode }) {
+function PlaceCard({ place, relation, children }: { place: Place; relation: Relation; children: React.ReactNode }) {
+  const { t, prefs } = usePrefs();
+  const i = levelIndex(relation.points);
+  const level = LEVELS[i];
+  const next = nextLevelAt(relation.points);
   return (
     <div className="pixel-box p-3">
       <div className="mb-2 flex items-center gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-navy bg-[var(--navy-700)] text-2xl">
           {place.portrait ? <SellerPortrait sellerId={place.portrait} expression="happy" size={36} /> : <span aria-hidden>{place.emoji}</span>}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="display-slant leading-tight">{place.name}</div>
           <div className="text-xs text-muted">{place.location}</div>
+        </div>
+        <div className="shrink-0 text-right" title={t("relHow")}>
+          <div className={`pixel text-[0.5rem] ${i > 0 ? "text-kunyit" : "text-muted"}`}>
+            {level.emoji} {level.name[prefs.lang]}
+          </div>
+          <div className="pixel mt-1 text-[0.45rem] text-muted">{next === null ? t("relMax") : `${relation.points}/${next}`}</div>
+          {i > 0 && <div className="mt-0.5 text-[0.6rem] text-[var(--neon-green)]">{t("relPerks", { pct: i * 2, n: i })}</div>}
         </div>
       </div>
       <div className="divide-y divide-white/10">{children}</div>

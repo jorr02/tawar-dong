@@ -4,6 +4,7 @@ import { sanitizeNickname } from "@/lib/game/nickname";
 import { JURAGAN } from "./config";
 import { energyNow } from "./energy";
 import { rankBoard, type BoardRow, type Leaderboard } from "./leaderboard";
+import { EMPTY_RELATION, POINTS, stockBonus, type Outcome, type Relation } from "./relations";
 import { GOAL_ITEM, ITEMS, marketDay, nextPasarPagi, quickSellValue, quote, usageKey, type ItemId, type TradeSide } from "./market";
 import { seasonFor } from "./season";
 import { adminClient, type SignedInUser } from "./supabase";
@@ -27,7 +28,75 @@ export type JuraganState = {
   /** What you already used today of each place's stock or demand, keyed by usageKey(). */
   usage: Record<string, number>;
   inventory: { item: ItemId; qty: number; costTotal: number; value: number }[];
+  /** Langganan with each character this season (missing = Baru, never traded). */
+  relations: Record<string, Relation>;
 };
+
+const REL_COLUMNS = "place, points, deals, haggles, last_side, last_item, last_qty, last_price, last_outcome, last_at";
+
+function toRelation(r: Record<string, unknown>): Relation {
+  return {
+    points: Number(r.points ?? 0),
+    deals: Number(r.deals ?? 0),
+    haggles: Number(r.haggles ?? 0),
+    last:
+      r.last_item && r.last_side && r.last_outcome
+        ? {
+            side: r.last_side as TradeSide,
+            item: r.last_item as ItemId,
+            qty: Number(r.last_qty ?? 1),
+            price: Number(r.last_price ?? 0),
+            outcome: r.last_outcome as Outcome,
+            at: r.last_at as string,
+          }
+        : null,
+  };
+}
+
+/** Langganan with one character this season. */
+export async function loadRelation(userId: string, placeId: string, now = new Date()): Promise<Relation> {
+  const { data, error } = await adminClient()
+    .from("juragan_relationships")
+    .select(REL_COLUMNS)
+    .eq("player_id", userId)
+    .eq("season_id", seasonFor(now).id)
+    .eq("place", placeId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? toRelation(data) : EMPTY_RELATION;
+}
+
+/** Add (or take) langganan points after a trade or haggle; counted once per key. */
+export async function relate(args: {
+  userId: string;
+  placeId: string;
+  key: string;
+  points: number;
+  deal: boolean;
+  haggle: boolean;
+  side: TradeSide;
+  item: ItemId;
+  qty: number;
+  price: number;
+  outcome: Outcome;
+  now?: Date;
+}): Promise<void> {
+  const { error } = await adminClient().rpc("juragan_relate", {
+    p_player: args.userId,
+    p_season: seasonFor(args.now ?? new Date()).id,
+    p_place: args.placeId,
+    p_key: args.key,
+    p_points: args.points,
+    p_deal: args.deal,
+    p_haggle: args.haggle,
+    p_side: args.side,
+    p_item: args.item,
+    p_qty: args.qty,
+    p_price: args.price,
+    p_outcome: args.outcome,
+  });
+  if (error) throw error;
+}
 
 /**
  * Make sure the player, this month's season and their season state exist.
@@ -84,7 +153,7 @@ export async function loadState(userId: string, now = new Date()): Promise<Jurag
   const db = adminClient();
   const season = seasonFor(now);
   const day = marketDay(now);
-  const [player, state, inventory, today] = await Promise.all([
+  const [player, state, inventory, today, rels] = await Promise.all([
     db.from("juragan_players").select("display_name").eq("id", userId).maybeSingle(),
     db
       .from("juragan_player_state")
@@ -100,8 +169,9 @@ export async function loadState(userId: string, now = new Date()): Promise<Jurag
       .eq("season_id", season.id)
       .in("reason", ["buy", "sell"])
       .eq("meta->>day", day),
+    db.from("juragan_relationships").select(REL_COLUMNS).eq("player_id", userId).eq("season_id", season.id),
   ]);
-  for (const r of [player, state, inventory, today]) if (r.error) throw r.error;
+  for (const r of [player, state, inventory, today, rels]) if (r.error) throw r.error;
   if (!player.data || !state.data) return null;
 
   const usage: Record<string, number> = {};
@@ -139,6 +209,7 @@ export async function loadState(userId: string, now = new Date()): Promise<Jurag
     nextPasarPagi: nextPasarPagi(now).toISOString(),
     usage,
     inventory: items,
+    relations: Object.fromEntries((rels.data ?? []).map((r) => [r.place as string, toRelation(r)])),
   };
 }
 
@@ -165,7 +236,9 @@ export async function trade(args: {
 }): Promise<TradeResult> {
   const now = args.now ?? new Date();
   const day = args.haggled?.day ?? marketDay(now);
-  const q = quote(day, args.placeId, args.item, args.side);
+  // Langganan: regulars get extra daily stock / demand.
+  const rel = await loadRelation(args.userId, args.placeId, now);
+  const q = quote(day, args.placeId, args.item, args.side, stockBonus(rel.points, args.item));
   if (!q) return { ok: false, error: "not_traded_here" };
   const unitPrice = args.haggled?.unitPrice ?? q.unitPrice;
   const { data, error } = await adminClient().rpc("juragan_trade", {
@@ -187,6 +260,25 @@ export async function trade(args: {
   if (error) throw error;
   const row = (Array.isArray(data) ? data[0] : data) as { ok: boolean; error: string | null };
   if (!row.ok) return { ok: false, error: (row.error ?? "bad_input") as TradeError };
+  // A quick trade with the character is +1 langganan. Dumping stock back ("lempar") isn't, and a
+  // haggled deal is counted when the haggle ends.
+  const proper = args.side === "buy" ? q.place.kind === "seller" : q.place.kind === "buyer";
+  if (!args.haggled && proper && row.error !== "duplicate") {
+    await relate({
+      userId: args.userId,
+      placeId: q.place.id,
+      key: `rel:${args.key}`,
+      points: POINTS.quickTrade,
+      deal: true,
+      haggle: false,
+      side: args.side,
+      item: args.item,
+      qty: args.qty,
+      price: unitPrice,
+      outcome: "deal",
+      now,
+    }).catch((err) => console.error("relate failed:", err instanceof Error ? err.message : err));
+  }
   return {
     ok: true,
     duplicate: row.error === "duplicate",

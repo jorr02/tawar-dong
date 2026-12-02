@@ -239,20 +239,21 @@ export type TradeQuote = {
 
 /**
  * Resolve a requested trade into a price and limit, or null if that place doesn't trade it.
+ * `extraUnits` = langganan bonus stock/demand for this player (see relations.ts).
  *  * buy from a seller that lists the item → its price, limited by its daily stock
  *  * sell to a buyer that wants the item → its price, limited by its daily demand
  *  * sell to a seller that sells the item → its buyback price, no limit ("lempar")
  */
-export function quote(day: string, placeId: string, item: ItemId, side: TradeSide): TradeQuote | null {
+export function quote(day: string, placeId: string, item: ItemId, side: TradeSide, extraUnits = 0): TradeQuote | null {
   const place = placeById(placeId);
   if (!place || !(item in ITEMS)) return null;
   const listing = place.listings.find((l) => l.item === item);
   if (!listing) return null;
   if (side === "buy") {
     if (place.kind !== "seller") return null;
-    return { side, place, item, unitPrice: unitPrice(day, place, item)!, dailyLimit: listing.perDay };
+    return { side, place, item, unitPrice: unitPrice(day, place, item)!, dailyLimit: listing.perDay + extraUnits };
   }
-  if (place.kind === "buyer") return { side, place, item, unitPrice: unitPrice(day, place, item)!, dailyLimit: listing.perDay };
+  if (place.kind === "buyer") return { side, place, item, unitPrice: unitPrice(day, place, item)!, dailyLimit: listing.perDay + extraUnits };
   return { side, place, item, unitPrice: buybackPrice(day, place, item)!, dailyLimit: null };
 }
 
