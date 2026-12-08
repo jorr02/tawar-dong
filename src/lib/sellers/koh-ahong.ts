@@ -70,6 +70,7 @@ Soft spots: you respect customers who know the specs (battery life, Bluetooth ve
   },
 
   greeting: "Cari apa {honorific}? Earbuds ini ori, garansi resmi! Rp850.000 aja Bos, toko sebelah KW semua.",
+  greetingEn: "Looking for something, {honorific}? These earbuds are original, official warranty! Only Rp850.000, Boss. The shop next door sells fakes.",
 
   fallbackLines: {
     counter: [

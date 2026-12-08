@@ -37,11 +37,13 @@ export async function generateSellerTurn(args: {
   playerMessage: string;
   actionNote?: string;
   honorific: Honorific;
+  /** The language the player picked in the game's settings. */
+  lang?: "id" | "en";
 }): Promise<{ output: LlmSellerOutput | null; meta: SellerTurnMeta }> {
   const started = Date.now();
 
   if (isMockMode()) {
-    const output = mockSellerTurn(args.config, args.plan, args.state, args.honorific, args.playerMessage);
+    const output = mockSellerTurn(args.config, args.plan, args.state, args.honorific, args.playerMessage, args.lang);
     return {
       output,
       meta: { raw: { mock: true, ...output }, usage: null, latencyMs: Date.now() - started, model: "mock", attempts: 0, error: null, busyLine: null },
@@ -127,6 +129,7 @@ function mockSellerTurn(
   state: RoundState,
   honorific: Honorific,
   playerMessage: string,
+  lang?: "id" | "en",
 ): LlmSellerOutput {
   const d = plan.decision;
   const mid = d.kind === "counter" ? Math.round((d.range[0] + d.range[1]) / 2 / config.priceStep) * config.priceStep : 0;
@@ -145,6 +148,6 @@ function mockSellerTurn(
     counter_offer: counter,
     mood_delta: rude ? -8 : friendly ? 4 : 0,
     tactics_detected: rude ? ["insult"] : friendly ? ["rapport"] : ["none"],
-    player_language: /\b(the|please|price|how|you)\b/i.test(playerMessage) ? "en" : "id",
+    player_language: lang ?? (/\b(the|please|price|how|you)\b/i.test(playerMessage) ? "en" : "id"),
   };
 }

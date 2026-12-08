@@ -77,6 +77,7 @@ Soft spots: if the player points out a real flaw (worn tyres, scratches), asks a
   },
 
   greeting: "Matic 2018, Bro. Mesin halus, surat lengkap. Rp12.500.000.",
+  greetingEn: "2018 automatic, Bro. Smooth engine, papers complete. Rp12.500.000.",
 
   fallbackLines: {
     counter: [

@@ -78,6 +78,8 @@ Remember you are the BUYER: your counter_offer is the price YOU are willing to p
 
   greeting:
     "Halo {honorific}, langsung aja ya. Saya butuh 10.000 kancing lapis emas 18mm buat koleksi baru. Saya bisa Rp4.500 per pcs, cash, kirim 6 minggu. Let's be realistic soal angka ya.",
+  greetingEn:
+    "Hello {honorific}, let's get straight to it. I need 10.000 gold-plated 18mm buttons for a new collection. I can do Rp4.500 per piece, cash, delivery in 6 weeks. Let's be realistic about the numbers.",
 
   fallbackLines: {
     counter: [

@@ -112,7 +112,7 @@ export function Game({ seller, juragan }: { seller: SellerPublic; juragan?: Jura
         const r = await fetch("/api/juragan/haggle", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ key: newKey(), place: juragan.place, item: juragan.item, qty: juragan.qty, side: juragan.side, honorific }),
+          body: JSON.stringify({ key: newKey(), place: juragan.place, item: juragan.item, qty: juragan.qty, side: juragan.side, honorific, lang: prefs.lang }),
         });
         const res = (await r.json().catch(() => ({ ok: false, error: "error" }))) as HaggleStartResponse;
         if (!res.ok) throw new Error(t(HAGGLE_ERRORS[res.error] ?? "error"));
@@ -122,7 +122,7 @@ export function Game({ seller, juragan }: { seller: SellerPublic; juragan?: Jura
         const r = await fetch("/api/round/start", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sellerId: seller.id, honorific }),
+          body: JSON.stringify({ sellerId: seller.id, honorific, lang: prefs.lang }),
         });
         if (!r.ok) throw new Error(((await r.json()) as ApiError).message);
         data = (await r.json()) as StartResponse;

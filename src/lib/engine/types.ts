@@ -153,6 +153,8 @@ export type SellerConfig = {
 
   /** Opening line. {honorific} is replaced. */
   greeting: string;
+  /** English opening line, used when the player picked English (see greetingFor). */
+  greetingEn?: string;
   fallbackLines: SellerFallbackLines;
   reveal: { trait: { id: string; en: string }; text: { id: string; en: string }; emoji: string };
   /** Fallback coaching tip when the debrief can't be generated. */

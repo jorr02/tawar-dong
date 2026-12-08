@@ -98,6 +98,10 @@ export function memoryNote(rel: Relation): string {
 }
 
 /** What the character says before the usual greeting, by level. */
-export function greetingPrefix(points: number): string {
-  return ["", "Eh, {honorific} lagi! ", "Wah, langganan saya dateng! ", "Nah, ini dia {honorific} kesayangan! "][levelIndex(points)];
+export function greetingPrefix(points: number, lang: "id" | "en" = "id"): string {
+  const lines =
+    lang === "en"
+      ? ["", "Oh, {honorific} again! ", "Hey, my regular is here! ", "Ah, my favourite {honorific}! "]
+      : ["", "Eh, {honorific} lagi! ", "Wah, langganan saya dateng! ", "Nah, ini dia {honorific} kesayangan! "];
+  return lines[levelIndex(points)];
 }

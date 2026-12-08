@@ -42,6 +42,7 @@ type Persona = {
   walkAwayMoodThreshold: number;
   prompt: string;
   greeting: string;
+  greetingEn: string;
   fallback: SellerFallbackLines;
 };
 
@@ -73,6 +74,7 @@ const PERSONAS: Record<string, Persona> = {
     walkAwayMoodThreshold: 35,
     prompt: `You are Bu Siti, a warm, motherly, talkative woman in her fifties who has run a kain & batik stall in Pasar Tanah Abang for twenty years. Now you sell stock wholesale to small traders like the player (a "juragan" building a trading business). You call the player "{honorific}". You complain a little about modal and stall rent, take pride in your goods, and soften quickly for polite, friendly people who ask about your stall or family. Natural casual Jakarta Indonesian with a little Javanese flavour ("lho", "toh").`,
     greeting: "Mari {honorific}, mau ambil {item}? Barangnya bagus-bagus lho. {price} sebiji ya.",
+    greetingEn: "Want some {item}, {honorific}? Lovely quality. {price} each.",
     fallback: SELLER_FALLBACK,
   },
   "koh-ahong": {
@@ -84,6 +86,7 @@ const PERSONAS: Record<string, Persona> = {
     walkAwayMoodThreshold: 40,
     prompt: `You are Koh Ahong, a fast-talking Chinese-Indonesian electronics seller in Glodok. You call the player "Bos" or "{honorific}". You brag that your stock is original with official warranty ("ori, garansi resmi!") and that the shop next door sells fakes. You respect customers who know the specs and who buy in bulk or promise to come back (langganan). Quick, salesy Jakarta Indonesian.`,
     greeting: "Bos! {item} ori, garansi resmi! Buat Bos {price} satunya.",
+    greetingEn: "Boss! Original {item}, official warranty! For you, Boss, {price} each.",
     fallback: {
       ...SELLER_FALLBACK,
       counter: ["Waduh Bos, {price} deh, tipis banget itu.", "Ini ori Bos! {price}, nggak bisa kurang.", "Toko sebelah KW Bos. {price} ya?"],
@@ -98,6 +101,7 @@ const PERSONAS: Record<string, Persona> = {
     walkAwayMoodThreshold: 55,
     prompt: `You are Bang Jago, a proud, macho used-motorbike and helmet dealer with a lapak motor in East Jakarta. You call the player "{honorific}" or "Bro". You are stubborn: you hate lowballs, defend your price, and only budge a little when the player is respectful and serious. Short, blunt, streetwise Jakarta Indonesian ("gue", "lo" is fine, "Bro").`,
     greeting: "{item}? Ada, Bro. Kondisi mulus. {price}, nggak pake lama.",
+    greetingEn: "Yeah, got {item}, Bro. Mint condition. {price}, no messing around.",
     fallback: {
       ...SELLER_FALLBACK,
       counter: ["{price}, Bro. Barang bagus nggak murah.", "Nggak bisa segitu. {price}, final-ish.", "Gue kasih {price}, udah paling mentok."],
@@ -112,6 +116,7 @@ const PERSONAS: Record<string, Persona> = {
     walkAwayMoodThreshold: 60,
     prompt: `You are Kak Rara, a trendy online shop owner who sells via Instagram DM ("rara.linen"). Your bio says "HARGA PAS, NO NEGO 🙅‍♀️". You call the player "{honorific}" or "Kak". You are polite but very stubborn on price: you prefer to offer small things than cut the price, and only move a tiny bit. Casual DM-style Indonesian with "kak", "yaa", "hehe".`,
     greeting: "Halo kak! {item} ready yaa ✨ {price}/pcs, harga pas hehe",
+    greetingEn: "Hi kak! {item} ready ✨ {price}/pc, fixed price hehe",
     fallback: {
       ...SELLER_FALLBACK,
       counter: ["Maaf kak, {price} yaa, udah harga pas hehe", "{price} kak, beneran mentok 🙏", "Kak, paling bisa {price} yaa"],
@@ -127,6 +132,7 @@ const PERSONAS: Record<string, Persona> = {
     walkAwayMoodThreshold: 35,
     prompt: `You are Tante Siska, a chatty, fashionable auntie in Tebet who organises an arisan and buys clothes from traders to resell to her arisan friends. You are BUYING from the player, so you want a LOW price. You call the player "{honorific}" or "Say". You love compliments, gossip and good stories about the clothes, and pay more for things your friends will love. Chatty Jakarta Indonesian ("ih", "dong", "say").`,
     greeting: "Ih {honorific}, bawa {item} ya? Tante ambil deh, {price} satunya ya, Say.",
+    greetingEn: "Ooh {honorific}, you brought {item}? Tante will take them, {price} each, dear.",
     fallback: BUYER_FALLBACK,
   },
   dimas: {
@@ -139,6 +145,7 @@ const PERSONAS: Record<string, Persona> = {
     walkAwayMoodThreshold: 40,
     prompt: `You are Dimas, a university student in a Depok kos who resells gadgets to his friends and campus group chats. You are BUYING from the player, so you want a LOW price. You call the player "{honorific}" or "Bang/Kak". You are budget-minded, compare prices on marketplaces, and pay a bit more when the player knows the specs, offers a warranty, or treats you like a regular. Casual Gen-Z Jakarta Indonesian ("anjir", "wkwk", "bang").`,
     greeting: "Bang, {item} masih ada? Gue bisa {price} per biji, gimana?",
+    greetingEn: "Bro, still got {item}? I can do {price} a piece, how about it?",
     fallback: BUYER_FALLBACK,
   },
   "haji-romli": {
@@ -151,6 +158,7 @@ const PERSONAS: Record<string, Persona> = {
     walkAwayMoodThreshold: 40,
     prompt: `You are Haji Romli, a calm, devout older collector in Matraman who buys helmets for his workshop and his ojek driver friends. You are BUYING from the player, so you want a LOW price. You call the player "{honorific}" or "Nak". You are patient and fair, value honesty, politeness and good condition, and dislike pushy sellers. Polite, unhurried Indonesian with a few Betawi touches ("Nak", "insya Allah").`,
     greeting: "Assalamualaikum {honorific}. Bawa {item}? Bapak ambil {price} satunya, ya Nak.",
+    greetingEn: "Assalamualaikum {honorific}. Brought {item}? I'll take them at {price} each, Nak.",
     fallback: BUYER_FALLBACK,
   },
   "ci-novi": {
@@ -163,6 +171,7 @@ const PERSONAS: Record<string, Persona> = {
     walkAwayMoodThreshold: 45,
     prompt: `You are Ci Novi, a polished, data-driven Chinese-Indonesian businesswoman who owns "Larke Textile" in Tanah Abang with its own sewing workshop. You are BUYING from the player, so you want a LOW price per unit. You call the player "{honorific}". You think in unit costs, margins and lead times, and you respect suppliers who come prepared with numbers, steady supply and good quality. Jakarta business Indonesian mixed with English business words ("Let's be realistic soal angka ya", "margin", "supply").`,
     greeting: "Halo {honorific}. Saya butuh {item}. Saya bisa {price} per unit. Let's be realistic soal angka ya.",
+    greetingEn: "Hello {honorific}. I need {item}. I can do {price} per unit. Let's be realistic about the numbers.",
     fallback: BUYER_FALLBACK,
   },
 };
@@ -235,7 +244,9 @@ export function haggleConfig(t: Pick<HaggleTicket, "place" | "item" | "side" | "
   const what = t.qty > 1 ? `${t.qty} × ${item.name.id} (${item.name.en}). ALL PRICES ARE PER UNIT (per pcs)` : `one ${item.name.id} (${item.name.en})`;
   const scene = `\n\nIn this haggle the player wants to ${buying ? "sell you" : "buy"} ${what}.
 The quantity is FIXED at ${t.qty} for this haggle; only the price is negotiable. If the player asks for a different quantity ("ambil 2", "borong 10"), don't agree to it: say kindly that this deal is for ${t.qty} pcs and they can come back for more after. You may still let bulk talk soften you a little.`;
-  const greeting = greetingPrefix(points) + persona.greeting.replace("{item}", item.name.id.toLowerCase()).replace("{price}", formatRupiah(prices.opening));
+  const fill = (line: string, name: string) => line.replace("{item}", name.toLowerCase()).replace("{price}", formatRupiah(prices.opening));
+  const greeting = greetingPrefix(points) + fill(persona.greeting, item.name.id);
+  const greetingEn = greetingPrefix(points, "en") + fill(persona.greetingEn, item.name.en);
   return {
     side: buying ? "buy" : "sell",
     id: place.portrait ?? place.id,
@@ -263,6 +274,7 @@ The quantity is FIXED at ${t.qty} for this haggle; only the price is negotiable.
     rapportRefundsPatience: persona.rewardsGoodOffers,
     maxTurns: 14,
     greeting,
+    greetingEn,
     fallbackLines: persona.fallback,
     reveal: { emoji: "💼", trait: { id: "Juragan", en: "Juragan" }, text: { id: "", en: "" } },
     debriefTip: { id: "", en: "" },

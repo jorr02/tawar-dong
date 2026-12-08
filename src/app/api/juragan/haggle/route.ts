@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { z } from "zod";
-import { createRound, fillTemplate } from "@/lib/engine/engine";
+import { createRound, fillTemplate, greetingFor } from "@/lib/engine/engine";
 import { sanitizeNickname } from "@/lib/game/nickname";
 import type { StartResponse } from "@/lib/game/types";
 import { publicView } from "@/lib/game/view";
@@ -23,6 +23,7 @@ const Body = z.object({
   qty: z.number().int().min(1).max(100),
   side: z.enum(["buy", "sell"]),
   honorific: z.string().max(60).optional(),
+  lang: z.enum(["id", "en"]).default("id"),
 });
 
 export type HaggleStartError = "no_energy" | "no_cash" | "limit" | "no_stock" | "used" | "not_traded_here" | "signed_out" | "error";
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
     const ticket: HaggleTicket = { userId: user.id, season: seasonFor(now).id, key: body.key, cash: before.cash, ...ticketBase };
     const honorific = sanitizeNickname(body.honorific);
     const state = createRound(config);
-    const transcript = [{ role: "seller" as const, text: fillTemplate(config.greeting, { honorific }), turn: 0 }];
+    const transcript = [{ role: "seller" as const, text: fillTemplate(greetingFor(config, body.lang), { honorific }), turn: 0 }];
     const token = await sealSession({ v: 1, state, transcript, honorific, devPeek: false, juragan: ticket });
     const after = (await loadState(user.id)) ?? before;
     return Response.json(

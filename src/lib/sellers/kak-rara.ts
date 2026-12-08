@@ -79,6 +79,7 @@ Soft spots: compliments on your products and promises to tag the shop or leave a
 
   greeting:
     "Hai kak! Makasih udah DM 🙏✨ Setelan linennya ready stock yaa, harganya Rp289.000. Harga pas ya kak, no nego 🙅‍♀️",
+  greetingEn: "Hi kak! Thanks for the DM 🙏✨ The linen set is ready stock, it's Rp289.000. Fixed price ya kak, no nego 🙅‍♀️",
 
   fallbackLines: {
     counter: [

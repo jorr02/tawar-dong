@@ -101,6 +101,7 @@ export async function POST(request: Request) {
     playerMessage: message,
     actionNote: body.action in ACTION_NOTES ? ACTION_NOTES[body.action as keyof typeof ACTION_NOTES] : undefined,
     honorific: session.honorific,
+    lang: body.lang,
   });
 
   // API is down: don't burn the player's turn. Same token, in-character "busy" line.

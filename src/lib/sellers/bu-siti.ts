@@ -64,6 +64,7 @@ Soft spots: genuine rapport (asking about her stall, her family, how business is
 
   greeting:
     "Mari {honorific}, mampir dulu! Ini batik tulis asli lho, adem bahannya. Buat {honorific} Rp350.000 aja.",
+  greetingEn: "Come in, {honorific}, have a look! This is real hand-drawn batik, nice cool fabric. For you, {honorific}, just Rp350.000.",
 
   fallbackLines: {
     counter: [

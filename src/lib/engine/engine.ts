@@ -393,6 +393,11 @@ export function fallbackLine(
   return fillTemplate(line, { price: formatRupiah(price), honorific });
 }
 
+/** The opening line in the player's chosen language (Indonesian when there's no English one). */
+export function greetingFor(config: Pick<SellerConfig, "greeting" | "greetingEn">, lang: "id" | "en"): string {
+  return lang === "en" && config.greetingEn ? config.greetingEn : config.greeting;
+}
+
 export function fillTemplate(line: string, vars: { price?: string; honorific: Honorific }): string {
   return line.replaceAll("{price}", vars.price ?? "").replaceAll("{honorific}", vars.honorific);
 }
